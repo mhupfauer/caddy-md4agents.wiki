@@ -1,0 +1,2512 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>caddy-md4agents: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/mhupfauer/caddy-md4agents/cache.go (89.3%)</option>
+				
+				<option value="file1">github.com/mhupfauer/caddy-md4agents/caddyfile.go (50.6%)</option>
+				
+				<option value="file2">github.com/mhupfauer/caddy-md4agents/capture.go (88.9%)</option>
+				
+				<option value="file3">github.com/mhupfauer/caddy-md4agents/converter.go (100.0%)</option>
+				
+				<option value="file4">github.com/mhupfauer/caddy-md4agents/janitor.go (60.8%)</option>
+				
+				<option value="file5">github.com/mhupfauer/caddy-md4agents/md4agents.go (88.7%)</option>
+				
+				<option value="file6">github.com/mhupfauer/caddy-md4agents/negotiation.go (98.2%)</option>
+				
+				<option value="file7">github.com/mhupfauer/caddy-md4agents/pathsafe.go (80.0%)</option>
+				
+				<option value="file8">github.com/mhupfauer/caddy-md4agents/pregenerator.go (14.3%)</option>
+				
+				<option value="file9">github.com/mhupfauer/caddy-md4agents/static.go (75.1%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">no coverage</span>
+				<span class="cov1">low coverage</span>
+				<span class="cov2">*</span>
+				<span class="cov3">*</span>
+				<span class="cov4">*</span>
+				<span class="cov5">*</span>
+				<span class="cov6">*</span>
+				<span class="cov7">*</span>
+				<span class="cov8">*</span>
+				<span class="cov9">*</span>
+				<span class="cov10">high coverage</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package md4agents
+
+import (
+        "net/http"
+        "sync"
+        "sync/atomic"
+        "time"
+
+        lru "github.com/hashicorp/golang-lru/v2"
+)
+
+// entry is what we hand back to a request. ETag is the hex SHA-256 of the
+// markdown body. Headers carries the safe-allowlist subset of the upstream
+// response that produced this entry so cache hits and 304s replay the same
+// downstream-cache hints (Cache-Control, Vary, etc.) the first request saw.
+type entry struct {
+        Markdown []byte
+        ETag     string
+        Headers  http.Header
+        Created  time.Time
+}
+
+func (e *entry) expired(ttl time.Duration) bool {
+        <span class="cov7" title="20">return ttl &gt; 0 &amp;&amp; time.Since(e.Created) &gt; ttl
+</span>}
+
+// markdownCache wraps an LRU with a byte budget. Byte accounting uses an
+// atomic counter (read concurrently by eviction-callback decrements);
+// admission is serialized by `putMu` so the budget check + Add is
+// atomic vs concurrent puts.
+type markdownCache struct {
+        lru      *lru.Cache[string, *entry]
+        ttl      time.Duration
+        maxBytes int64
+        maxEntry int64
+        bytes    atomic.Int64
+
+        putMu    sync.Mutex // serializes the admission path
+        mu       sync.Mutex // protects `inflight` only
+        inflight map[string]*inflightCall
+}
+
+type inflightCall struct {
+        done chan struct{}
+        e    *entry
+        err  error
+}
+
+func newCache(entries int, ttl time.Duration, maxBytes, maxEntry int64) (*markdownCache, error) {
+        <span class="cov8" title="40">if entries &lt;= 0 </span>{
+                <span class="cov2" title="2">entries = 4096
+</span>        }
+        <span class="cov8" title="40">if maxBytes &lt;= 0 </span>{
+                <span class="cov2" title="2">maxBytes = 256 &lt;&lt; 20
+</span>        }
+        <span class="cov8" title="40">if maxEntry &lt;= 0 </span>{
+                <span class="cov2" title="2">maxEntry = 1 &lt;&lt; 20
+</span>        }
+        <span class="cov8" title="40">c := &amp;markdownCache{
+                ttl: ttl, maxBytes: maxBytes, maxEntry: maxEntry,
+                inflight: make(map[string]*inflightCall),
+</span>        }
+        <span class="cov8" title="40">l, err := lru.NewWithEvict[string, *entry](entries, func(_ string, e *entry) </span>{
+                <span class="cov7" title="28">c.bytes.Add(-int64(len(e.Markdown)))
+</span>        })
+        <span class="cov8" title="40">if err != nil </span>{
+                <span class="cov0" title="0">return nil, err
+</span>        }
+        <span class="cov8" title="40">c.lru = l
+        return c, nil</span>
+}
+
+func (c *markdownCache) get(key string) (*entry, bool) {
+        <span class="cov10" title="85">e, ok := c.lru.Get(key)
+        if !ok </span>{
+                <span class="cov9" title="66">return nil, false
+</span>        }
+        <span class="cov6" title="19">if e.expired(c.ttl) </span>{
+                <span class="cov0" title="0">c.lru.Remove(key)
+                return nil, false
+</span>        }
+        <span class="cov6" title="19">return e, true</span>
+}
+
+// put rejects oversized entries and pre-evicts oldest until the byte
+// budget admits the new one. Returns false if the entry was too large.
+//
+// We serialize the entire admission under putMu so two concurrent puts
+// can't both observe headroom and then both add — that was the only
+// gap left after switching to atomic byte accounting.
+//
+// If the key already exists in the LRU we have to subtract its old size
+// first: hashicorp/golang-lru does in-place updates for existing keys
+// and does NOT fire the eviction callback, so the old entry's bytes
+// would otherwise leak forever.
+func (c *markdownCache) put(key string, e *entry) bool {
+        <span class="cov9" title="63">size := int64(len(e.Markdown))
+        if size &gt; c.maxEntry </span>{
+                <span class="cov1" title="1">return false
+</span>        }
+        <span class="cov9" title="62">c.putMu.Lock()
+        defer c.putMu.Unlock()
+</span>
+        <span class="cov9" title="62">if old, ok := c.lru.Peek(key); ok </span>{
+                <span class="cov1" title="1">c.bytes.Add(-int64(len(old.Markdown)))
+</span>        }
+        <span class="cov9" title="62">for c.bytes.Load()+size &gt; c.maxBytes </span>{
+                <span class="cov7" title="28">if _, _, ok := c.lru.RemoveOldest(); !ok </span>{
+                        <span class="cov0" title="0">break</span>
+                }
+        }
+        <span class="cov9" title="62">c.bytes.Add(size)
+        c.lru.Add(key, e)
+        return true</span>
+}
+
+// do collapses concurrent calls for the same key.
+func (c *markdownCache) do(key string, fn func() (*entry, error)) (*entry, error) {
+        <span class="cov8" title="43">if e, ok := c.get(key); ok </span>{
+                <span class="cov6" title="15">return e, nil
+</span>        }
+        <span class="cov7" title="28">c.mu.Lock()
+        if e, ok := c.get(key); ok </span>{
+                <span class="cov0" title="0">c.mu.Unlock()
+                return e, nil
+</span>        }
+        <span class="cov7" title="28">if call, ok := c.inflight[key]; ok </span>{
+                <span class="cov2" title="2">c.mu.Unlock()
+                &lt;-call.done
+                return call.e, call.err
+</span>        }
+        <span class="cov7" title="26">call := &amp;inflightCall{done: make(chan struct{})}
+        c.inflight[key] = call
+        c.mu.Unlock()
+</span>
+        <span class="cov7" title="26">call.e, call.err = fn()
+        if call.err == nil &amp;&amp; call.e != nil </span>{
+                <span class="cov7" title="24">c.put(key, call.e)
+</span>        }
+        <span class="cov7" title="26">close(call.done)
+</span>
+        <span class="cov7" title="26">c.mu.Lock()
+        delete(c.inflight, key)
+        c.mu.Unlock()
+</span>
+        <span class="cov7" title="26">return call.e, call.err</span>
+}
+
+func (c *markdownCache) stats() (entries int, bytes int64) {
+        <span class="cov4" title="5">return c.lru.Len(), c.bytes.Load()
+</span>}
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package md4agents
+
+import (
+        "strconv"
+        "time"
+
+        "github.com/caddyserver/caddy/v2"
+        "github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
+        "github.com/caddyserver/caddy/v2/caddyconfig/httpcaddyfile"
+        "github.com/caddyserver/caddy/v2/modules/caddyhttp"
+)
+
+func init() {
+        <span class="cov1" title="1">httpcaddyfile.RegisterHandlerDirective("markdown_for_agents", parseCaddyfile)
+</span>        // Must run before every handler whose HTML it converts. Caddy's default
+        // order is ... respond, metrics, reverse_proxy, php_fastcgi, file_server,
+        // and those three terminal handlers never call next. Ordering before
+        // file_server alone left reverse_proxy and php_fastcgi ahead of us, so
+        // reverse-proxy mode silently never ran. Auth directives (basic_auth,
+        // forward_auth) still come earlier in the default order.
+        <span class="cov1" title="1">httpcaddyfile.RegisterDirectiveOrder("markdown_for_agents", httpcaddyfile.Before, "reverse_proxy")
+</span>}
+
+// Caddyfile syntax:
+//
+//        markdown_for_agents [&lt;root&gt;] {
+//            root            &lt;path&gt;
+//            cache_dir       &lt;path&gt;
+//            url_suffix      &lt;string&gt;   # default .md ("" to disable)
+//            query_param     &lt;string&gt;   # default format ("" to disable)
+//            cache_size      &lt;int&gt;      # default 4096
+//            cache_ttl       &lt;duration&gt; # default 0 (no expiry)
+//            max_body_bytes  &lt;int&gt;      # default 4194304
+//            pregenerate
+//            main_selector   &lt;selector&gt;
+//            strip_tags      &lt;tag&gt; [&lt;tag&gt;...]
+//            strip_selectors &lt;selector&gt; [&lt;selector&gt;...]
+//            hide            &lt;path|glob&gt; [&lt;path|glob&gt;...]  # same rules as file_server hide
+//        }
+//
+// The optional inline argument is a shortcut for `root`.
+func parseCaddyfile(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error) {
+        <span class="cov1" title="1">var m MarkdownForAgents
+        if err := m.UnmarshalCaddyfile(h.Dispenser); err != nil </span>{
+                <span class="cov0" title="0">return nil, err
+</span>        }
+        <span class="cov1" title="1">return &amp;m, nil</span>
+}
+
+func (m *MarkdownForAgents) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
+        <span class="cov7" title="10">for d.Next() </span>{
+                <span class="cov7" title="10">if d.NextArg() </span>{
+                        <span class="cov1" title="1">m.Root = d.Val()
+                        if d.NextArg() </span>{
+                                <span class="cov0" title="0">return d.ArgErr()
+</span>                        }
+                }
+                <span class="cov7" title="10">for d.NextBlock(0) </span>{
+                        <span class="cov10" title="20">switch d.Val() </span>{
+                        case "root":
+                                <span class="cov4" title="3">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov4" title="3">m.Root = d.Val()</span>
+                        case "cache_dir":
+                                <span class="cov3" title="2">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov3" title="2">m.CacheDir = d.Val()</span>
+                        case "url_suffix":
+                                <span class="cov1" title="1">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov1" title="1">m.URLSuffix = d.Val()</span>
+                        case "query_param":
+                                <span class="cov1" title="1">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov1" title="1">m.QueryParam = d.Val()</span>
+                        case "cache_size":
+                                <span class="cov1" title="1">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov1" title="1">n, err := strconv.Atoi(d.Val())
+                                if err != nil </span>{
+                                        <span class="cov0" title="0">return d.Errf("cache_size: %v", err)
+</span>                                }
+                                <span class="cov1" title="1">m.CacheSize = n</span>
+                        case "cache_ttl":
+                                <span class="cov4" title="3">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov4" title="3">if d.Val() == "never" || d.Val() == "0" </span>{
+                                        // Translate to the negative sentinel; Provision's
+                                        // zero-default would otherwise overwrite an
+                                        // operator's explicit "no expiry" choice.
+                                        <span class="cov3" title="2">m.CacheTTL = caddy.Duration(-1)
+                                        break</span>
+                                }
+                                <span class="cov1" title="1">dur, err := time.ParseDuration(d.Val())
+                                if err != nil </span>{
+                                        <span class="cov0" title="0">return d.Errf("cache_ttl: %v", err)
+</span>                                }
+                                <span class="cov1" title="1">m.CacheTTL = caddy.Duration(dur)</span>
+                        case "max_body_bytes":
+                                <span class="cov1" title="1">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov1" title="1">n, err := strconv.ParseInt(d.Val(), 10, 64)
+                                if err != nil </span>{
+                                        <span class="cov0" title="0">return d.Errf("max_body_bytes: %v", err)
+</span>                                }
+                                <span class="cov1" title="1">m.MaxBodyBytes = n</span>
+                        case "convert_timeout":
+                                <span class="cov0" title="0">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov0" title="0">dur, err := time.ParseDuration(d.Val())
+                                if err != nil </span>{
+                                        <span class="cov0" title="0">return d.Errf("convert_timeout: %v", err)
+</span>                                }
+                                <span class="cov0" title="0">m.ConvertTimeout = caddy.Duration(dur)</span>
+                        case "max_concurrent":
+                                <span class="cov0" title="0">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov0" title="0">n, err := strconv.Atoi(d.Val())
+                                if err != nil </span>{
+                                        <span class="cov0" title="0">return d.Errf("max_concurrent: %v", err)
+</span>                                }
+                                <span class="cov0" title="0">m.MaxConcurrent = n</span>
+                        case "cache_bytes":
+                                <span class="cov0" title="0">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov0" title="0">n, err := strconv.ParseInt(d.Val(), 10, 64)
+                                if err != nil </span>{
+                                        <span class="cov0" title="0">return d.Errf("cache_bytes: %v", err)
+</span>                                }
+                                <span class="cov0" title="0">m.CacheBytes = n</span>
+                        case "cache_entry_bytes":
+                                <span class="cov0" title="0">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov0" title="0">n, err := strconv.ParseInt(d.Val(), 10, 64)
+                                if err != nil </span>{
+                                        <span class="cov0" title="0">return d.Errf("cache_entry_bytes: %v", err)
+</span>                                }
+                                <span class="cov0" title="0">m.CacheEntryBytes = n</span>
+                        case "janitor_interval":
+                                <span class="cov0" title="0">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov0" title="0">dur, err := time.ParseDuration(d.Val())
+                                if err != nil </span>{
+                                        <span class="cov0" title="0">return d.Errf("janitor_interval: %v", err)
+</span>                                }
+                                <span class="cov0" title="0">m.JanitorInterval = caddy.Duration(dur)</span>
+                        case "pregenerate":
+                                <span class="cov1" title="1">m.Pregenerate = true</span>
+                        case "allow_authenticated":
+                                <span class="cov0" title="0">m.AllowAuthenticated = true</span>
+                        case "main_selector":
+                                <span class="cov1" title="1">if !d.NextArg() </span>{
+                                        <span class="cov0" title="0">return d.ArgErr()
+</span>                                }
+                                <span class="cov1" title="1">m.MainSelector = d.Val()</span>
+                        case "strip_tags":
+                                <span class="cov1" title="1">m.StripTags = append(m.StripTags, d.RemainingArgs()...)</span>
+                        case "strip_selectors":
+                                <span class="cov1" title="1">m.StripSelectors = append(m.StripSelectors, d.RemainingArgs()...)</span>
+                        case "hide":
+                                <span class="cov4" title="3">args := d.RemainingArgs()
+                                if len(args) == 0 </span>{
+                                        <span class="cov1" title="1">return d.ArgErr()
+</span>                                }
+                                <span class="cov3" title="2">m.Hide = append(m.Hide, args...)</span>
+                        default:
+                                <span class="cov1" title="1">return d.Errf("unknown subdirective: %s", d.Val())</span>
+                        }
+                }
+        }
+        <span class="cov7" title="8">return nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">package md4agents
+
+import (
+        "bytes"
+        "net/http"
+        "strings"
+)
+
+// captureWriter buffers the upstream response so we can convert HTML → MD
+// before sending bytes back to the real client.
+//
+// CRITICAL: it must NOT share the underlying ResponseWriter's header map.
+// If it did (which is the default for embedded ResponseWriter via
+// Header()), upstream setting Set-Cookie / Server / X-Powered-By would
+// land directly on the wire, defeating the snapshotSafeHeaders allowlist.
+// We keep a private http.Header instead.
+//
+// If the body exceeds the configured cap, we stop buffering, flush our
+// state to the real writer, and pass through subsequent writes.
+type captureWriter struct {
+        http.ResponseWriter
+        hdr         http.Header
+        status      int
+        body        *bytes.Buffer
+        max         int64
+        overflow    bool
+        wroteHeader bool
+}
+
+func newCaptureWriter(w http.ResponseWriter, max int64) *captureWriter {
+        <span class="cov7" title="26">return &amp;captureWriter{
+                ResponseWriter: w,
+                hdr:            make(http.Header),
+                body:           new(bytes.Buffer),
+                max:            max,
+                status:         200,
+</span>        }
+}
+
+// Header returns our isolated header map. Upstream writes never reach the
+// real ResponseWriter unless we explicitly copy them.
+func (c *captureWriter) Header() http.Header { <span class="cov10" title="89">return c.hdr }</span>
+
+func (c *captureWriter) WriteHeader(code int) {
+        <span class="cov6" title="15">c.status = code
+        c.wroteHeader = true
+</span>}
+
+func (c *captureWriter) Write(p []byte) (int, error) {
+        <span class="cov5" title="11">if c.overflow </span>{
+                <span class="cov1" title="1">return c.ResponseWriter.Write(p)
+</span>        }
+        <span class="cov5" title="10">if int64(c.body.Len()+len(p)) &gt; c.max </span>{
+                <span class="cov1" title="1">c.overflow = true
+                c.flushHeadersToReal()
+                drained := c.body.Bytes()
+</span>                // Reset before the write so a failure path doesn't leave the
+                // captured bytes pinned for the rest of the request lifetime.
+                <span class="cov1" title="1">c.body = nil
+                if _, err := c.ResponseWriter.Write(drained); err != nil </span>{
+                        <span class="cov0" title="0">return 0, err
+</span>                }
+                <span class="cov1" title="1">return c.ResponseWriter.Write(p)</span>
+        }
+        <span class="cov5" title="9">return c.body.Write(p)</span>
+}
+
+// flushHeadersToReal copies our isolated headers to the real writer and
+// commits the status. Used when we've decided NOT to rewrite the body
+// (overflow, non-HTML response, conversion failure) and just want to
+// pass the captured response through unchanged.
+func (c *captureWriter) flushHeadersToReal() {
+        <span class="cov3" title="4">real := c.ResponseWriter.Header()
+        for k, vs := range c.hdr </span>{
+                <span class="cov5" title="10">real[k] = vs
+</span>        }
+        <span class="cov3" title="4">if c.wroteHeader </span>{
+                <span class="cov3" title="3">c.ResponseWriter.WriteHeader(c.status)
+                c.wroteHeader = false
+</span>        }
+}
+
+// flush writes the buffered upstream response through unchanged.
+func (c *captureWriter) flush() error {
+        <span class="cov3" title="3">if c.overflow </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov3" title="3">c.flushHeadersToReal()
+        if c.body.Len() == 0 </span>{
+                <span class="cov0" title="0">return nil
+</span>        }
+        <span class="cov3" title="3">_, err := c.ResponseWriter.Write(c.body.Bytes())
+        return err</span>
+}
+
+// isConvertibleHTML reports whether the captured response is a complete,
+// uncompressed HTML document. Only a 200 qualifies: a 206 carries a byte
+// slice of the page, and converting (then caching) it would replace the
+// page for every client. A non-identity Content-Encoding means the body is
+// compressed bytes, not HTML. serveDynamic already asks the upstream for
+// the full identity representation; this is the backstop for upstreams
+// that ignore the request.
+func (c *captureWriter) isConvertibleHTML() bool {
+        <span class="cov6" title="15">if c.overflow </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov6" title="15">if c.status != http.StatusOK </span>{
+                <span class="cov3" title="4">return false
+</span>        }
+        <span class="cov5" title="11">if ce := strings.TrimSpace(c.hdr.Get("Content-Encoding")); ce != "" &amp;&amp; !strings.EqualFold(ce, "identity") </span>{
+                <span class="cov3" title="3">return false
+</span>        }
+        <span class="cov5" title="8">ct := c.hdr.Get("Content-Type")
+        return strings.Contains(ct, "text/html") || strings.Contains(ct, "application/xhtml")</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">package md4agents
+
+import (
+        "strings"
+
+        "github.com/JohannesKaufmann/dom"
+        "github.com/JohannesKaufmann/html-to-markdown/v2/converter"
+        "github.com/JohannesKaufmann/html-to-markdown/v2/plugin/base"
+        "github.com/JohannesKaufmann/html-to-markdown/v2/plugin/commonmark"
+        "github.com/JohannesKaufmann/html-to-markdown/v2/plugin/strikethrough"
+        "github.com/JohannesKaufmann/html-to-markdown/v2/plugin/table"
+        "golang.org/x/net/html"
+)
+
+// buildConverter constructs a thread-safe converter configured with the
+// module's strip/main settings. The returned converter is safe for concurrent
+// use across goroutines, matching the html-to-markdown/v2 contract.
+func (m *MarkdownForAgents) buildConverter() *converter.Converter {
+        <span class="cov8" title="35">conv := converter.NewConverter(
+                converter.WithPlugins(
+                        base.NewBasePlugin(),
+                        commonmark.NewCommonmarkPlugin(
+                                commonmark.WithHeadingStyle(commonmark.HeadingStyleATX),
+                        ),
+                        strikethrough.NewStrikethroughPlugin(),
+                        table.NewTablePlugin(),
+                ),
+                converter.WithEscapeMode(converter.EscapeModeSmart),
+        )
+</span>
+        <span class="cov8" title="35">for _, tag := range m.StripTags </span>{
+                <span class="cov10" title="70">conv.Register.TagType(strings.ToLower(tag),
+                        converter.TagTypeRemove, converter.PriorityStandard)
+</span>        }
+
+        <span class="cov8" title="35">if len(m.StripSelectors) &gt; 0 || m.MainSelector != "" </span>{
+                <span class="cov3" title="4">selectors := append([]string(nil), m.StripSelectors...)
+                mainSel := m.MainSelector
+                conv.Register.PreRenderer(func(ctx converter.Context, doc *html.Node) </span>{
+                        <span class="cov3" title="4">if mainSel != "" </span>{
+                                <span class="cov2" title="2">if node := findFirst(doc, parseSelector(mainSel)); node != nil </span>{
+                                        // Replace doc body with the main node so only it gets converted.
+                                        <span class="cov2" title="2">promoteToRoot(doc, node)
+</span>                                }
+                        }
+                        <span class="cov3" title="4">for _, sel := range selectors </span>{
+                                <span class="cov3" title="3">s := parseSelector(sel)
+                                for _, n := range findAll(doc, s) </span>{
+                                        <span class="cov3" title="3">dom.RemoveNode(n)
+</span>                                }
+                        }
+                }, converter.PriorityStandard)
+        }
+
+        <span class="cov8" title="35">return conv</span>
+}
+
+// convert turns an HTML byte slice into Markdown.
+func (m *MarkdownForAgents) convert(htmlBytes []byte) (string, error) {
+        <span class="cov8" title="31">return m.conv.ConvertString(string(htmlBytes))
+</span>}
+
+// --- Tiny selector engine -----------------------------------------------------
+//
+// We only support tag, .class and #id (plus a comma-separated list of those).
+// Going further would mean pulling in goquery / cascadia, which doubles the
+// binary size for negligible benefit — the strip list is meant for a handful
+// of obvious wrappers (nav, .ad, #cookie-banner), not arbitrary CSS.
+
+type selector struct {
+        tag   string // "" matches any tag
+        class string
+        id    string
+}
+
+func parseSelector(raw string) selector {
+        <span class="cov4" title="5">s := selector{}
+        raw = strings.TrimSpace(raw)
+        switch </span>{
+        case strings.HasPrefix(raw, "."):
+                <span class="cov2" title="2">s.class = raw[1:]</span>
+        case strings.HasPrefix(raw, "#"):
+                <span class="cov1" title="1">s.id = raw[1:]</span>
+        default:
+                <span class="cov2" title="2">s.tag = strings.ToLower(raw)</span>
+        }
+        <span class="cov4" title="5">return s</span>
+}
+
+func (s selector) matches(n *html.Node) bool {
+        <span class="cov9" title="51">if n.Type != html.ElementNode </span>{
+                <span class="cov7" title="26">return false
+</span>        }
+        <span class="cov7" title="25">if s.tag != "" &amp;&amp; n.Data != s.tag </span>{
+                <span class="cov5" title="7">return false
+</span>        }
+        <span class="cov7" title="18">if s.id != "" &amp;&amp; dom.GetAttributeOr(n, "id", "") != s.id </span>{
+                <span class="cov3" title="3">return false
+</span>        }
+        <span class="cov6" title="15">if s.class != "" </span>{
+                <span class="cov5" title="9">for _, c := range strings.Fields(dom.GetAttributeOr(n, "class", "")) </span>{
+                        <span class="cov2" title="2">if c == s.class </span>{
+                                <span class="cov2" title="2">return true
+</span>                        }
+                }
+                <span class="cov5" title="7">return false</span>
+        }
+        <span class="cov4" title="6">return true</span>
+}
+
+// findAll returns only top-most matches: once a node matches we don't recurse
+// into its subtree. That keeps the caller free to RemoveNode each result
+// without dragging in nested matches whose Parent pointer is now stale.
+func findAll(root *html.Node, s selector) []*html.Node {
+        <span class="cov3" title="3">var out []*html.Node
+        var walk func(*html.Node)
+        walk = func(n *html.Node) </span>{
+                <span class="cov8" title="31">if s.matches(n) </span>{
+                        <span class="cov3" title="3">out = append(out, n)
+                        return
+</span>                }
+                <span class="cov8" title="28">for c := n.FirstChild; c != nil; c = c.NextSibling </span>{
+                        <span class="cov8" title="28">walk(c)
+</span>                }
+        }
+        <span class="cov3" title="3">walk(root)
+        return out</span>
+}
+
+func findFirst(root *html.Node, s selector) *html.Node {
+        <span class="cov4" title="5">var found *html.Node
+        var walk func(*html.Node) bool
+        walk = func(n *html.Node) bool </span>{
+                <span class="cov7" title="20">if s.matches(n) </span>{
+                        <span class="cov4" title="5">found = n
+                        return true
+</span>                }
+                <span class="cov6" title="15">for c := n.FirstChild; c != nil; c = c.NextSibling </span>{
+                        <span class="cov6" title="15">if walk(c) </span>{
+                                <span class="cov6" title="11">return true
+</span>                        }
+                }
+                <span class="cov3" title="4">return false</span>
+        }
+        <span class="cov4" title="5">walk(root)
+        return found</span>
+}
+
+// promoteToRoot reparents `keep` directly under `doc`, dropping siblings. We
+// keep the document/html/head wrappers intact so the converter still sees a
+// valid tree.
+//
+// Refuses to act if `keep` is body itself, an ancestor of body, or the
+// document root — those cases would create a parent/child cycle (body
+// appended to itself) and either hang the converter or panic.
+func promoteToRoot(doc, keep *html.Node) {
+        <span class="cov3" title="3">body := findFirst(doc, selector{tag: "body"})
+        if body == nil || keep == body || keep == doc || isAncestor(keep, body) </span>{
+                <span class="cov2" title="2">return
+</span>        }
+        <span class="cov1" title="1">dom.RemoveNode(keep)
+        for c := body.FirstChild; c != nil; </span>{
+                <span class="cov4" title="6">next := c.NextSibling
+                dom.RemoveNode(c)
+                c = next
+</span>        }
+        <span class="cov1" title="1">body.AppendChild(keep)</span>
+}
+
+// isAncestor reports whether `maybeAncestor` is on the parent chain of
+// `descendant`. The HTML parser produces a finite tree so this terminates.
+func isAncestor(maybeAncestor, descendant *html.Node) bool {
+        <span class="cov2" title="2">for p := descendant.Parent; p != nil; p = p.Parent </span>{
+                <span class="cov3" title="3">if p == maybeAncestor </span>{
+                        <span class="cov1" title="1">return true
+</span>                }
+        }
+        <span class="cov1" title="1">return false</span>
+}
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">package md4agents
+
+import (
+        "context"
+        "errors"
+        "io/fs"
+        "os"
+        "path/filepath"
+        "strings"
+        "time"
+
+        "github.com/caddyserver/caddy/v2"
+        "go.uber.org/zap"
+)
+
+// janitor periodically removes sidecar files whose source HTML no longer
+// exists under Root. Disabled unless JanitorInterval &gt; 0. Orphan cleanup
+// is not required for correctness (the per-request mtime check ensures
+// freshness even with orphans present); it's purely a disk-hygiene knob
+// for long-lived deployments where pages get deleted.
+type janitor struct {
+        m        *MarkdownForAgents
+        interval time.Duration
+        cancel   context.CancelFunc
+        done     chan struct{}
+}
+
+func newJanitor(m *MarkdownForAgents, interval time.Duration) *janitor {
+        <span class="cov6" title="4">return &amp;janitor{m: m, interval: interval, done: make(chan struct{})}
+</span>}
+
+func (j *janitor) start(ctx caddy.Context) {
+        <span class="cov0" title="0">runCtx, cancel := context.WithCancel(ctx)
+        j.cancel = cancel
+        go j.run(runCtx)
+</span>}
+
+func (j *janitor) stop() error {
+        <span class="cov0" title="0">if j.cancel != nil </span>{
+                <span class="cov0" title="0">j.cancel()
+</span>        }
+        <span class="cov0" title="0">&lt;-j.done
+        return nil</span>
+}
+
+func (j *janitor) run(ctx context.Context) {
+        <span class="cov0" title="0">defer close(j.done)
+        t := time.NewTicker(j.interval)
+        defer t.Stop()
+</span>        // First sweep immediately so config reloads pick up changes promptly.
+        <span class="cov0" title="0">j.sweep(ctx)
+        for </span>{
+                <span class="cov0" title="0">select </span>{
+                case &lt;-ctx.Done():
+                        <span class="cov0" title="0">return</span>
+                case &lt;-t.C:
+                        <span class="cov0" title="0">j.sweep(ctx)</span>
+                }
+        }
+}
+
+func (j *janitor) sweep(ctx context.Context) {
+        // Both trees are opened as os.Root, so every lookup and delete stays
+        // inside them even if a directory is swapped for a symlink while the
+        // walk runs. A plain WalkDir + os.Remove would follow such a symlink
+        // wherever it points. If either tree can't be opened (e.g. root is
+        // mid-deploy), skip the sweep rather than treat every sidecar as an
+        // orphan.
+        <span class="cov6" title="4">cacheRoot, err := os.OpenRoot(j.m.cacheResolved)
+        if err != nil </span>{
+                <span class="cov0" title="0">j.m.log.Debug("janitor: cannot open cache dir", zap.Error(err))
+                return
+</span>        }
+        <span class="cov6" title="4">defer cacheRoot.Close()
+        srcRoot, err := os.OpenRoot(j.m.rootResolved)
+        if err != nil </span>{
+                <span class="cov1" title="1">j.m.log.Debug("janitor: cannot open root", zap.Error(err))
+                return
+</span>        }
+        <span class="cov4" title="3">defer srcRoot.Close()
+</span>
+        <span class="cov4" title="3">var removed int
+        err = fs.WalkDir(cacheRoot.FS(), ".", func(path string, d fs.DirEntry, err error) error </span>{
+                <span class="cov10" title="12">if err != nil </span>{
+                        <span class="cov0" title="0">return err
+</span>                }
+                <span class="cov10" title="12">if ctx.Err() != nil </span>{
+                        <span class="cov0" title="0">return ctx.Err()
+</span>                }
+                <span class="cov10" title="12">if d.IsDir() </span>{
+                        <span class="cov6" title="5">return nil
+</span>                }
+                // Sidecars end in ".html.md" — leave anything else alone.
+                <span class="cov8" title="7">if !strings.HasSuffix(path, ".html.md") </span>{
+                        <span class="cov3" title="2">return nil
+</span>                }
+                <span class="cov6" title="5">name := filepath.FromSlash(path)
+                source := strings.TrimSuffix(name, ".md") // back to "...html"
+</span>                // Only treat a confirmed not-exist as "orphan". A transient
+                // EIO/ESTALE during an NFS flap (or a source symlink pointing
+                // outside root) would otherwise cause us to delete sidecars that
+                // are still in use.
+                <span class="cov6" title="5">_, statErr := srcRoot.Stat(source)
+                if statErr == nil </span>{
+                        <span class="cov3" title="2">return nil
+</span>                }
+                <span class="cov4" title="3">if !errors.Is(statErr, fs.ErrNotExist) </span>{
+                        <span class="cov1" title="1">j.m.log.Debug("janitor: skip uncertain source",
+                                zap.String("source", source), zap.Error(statErr))
+                        return nil
+</span>                }
+                <span class="cov3" title="2">if err := cacheRoot.Remove(name); err == nil </span>{
+                        <span class="cov3" title="2">removed++
+</span>                }
+                <span class="cov3" title="2">return nil</span>
+        })
+        <span class="cov4" title="3">if err != nil </span>{
+                <span class="cov0" title="0">j.m.log.Debug("janitor walk error", zap.Error(err))
+</span>        }
+        <span class="cov4" title="3">if removed &gt; 0 </span>{
+                <span class="cov1" title="1">j.m.log.Info("janitor removed orphan sidecars", zap.Int("count", removed))
+</span>        }
+}
+</pre>
+		
+		<pre class="file" id="file5" style="display: none">// Package md4agents implements a Caddy v2 HTTP middleware that serves a
+// Markdown rendition of HTML pages when an agent (or any client) negotiates
+// for it. See the README for design notes and the Cloudflare "Markdown for
+// Agents" RFC this is modelled after.
+package md4agents
+
+import (
+        "context"
+        "crypto/sha256"
+        "encoding/hex"
+        "errors"
+        "fmt"
+        "net/http"
+        "os"
+        "path/filepath"
+        "runtime"
+        "strconv"
+        "strings"
+        "time"
+
+        "github.com/JohannesKaufmann/html-to-markdown/v2/converter"
+        "github.com/caddyserver/caddy/v2"
+        "github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
+        "github.com/caddyserver/caddy/v2/modules/caddyhttp"
+        "go.uber.org/zap"
+)
+
+func init() {
+        <span class="cov1" title="1">caddy.RegisterModule(MarkdownForAgents{})
+</span>}
+
+// MarkdownForAgents serves a Markdown rendition of HTML pages when a
+// client — typically an AI agent — negotiates for it. It implements
+// Cloudflare's "Markdown for Agents" convention on top of Caddy's
+// static and dynamic handlers, with caching, content negotiation,
+// and HTML sanitization built in.
+//
+// ## Why this matters
+//
+// Modern AI agents (Claude, ChatGPT, Perplexity, crawler bots) waste
+// tokens parsing HTML chrome — navigation, scripts, cookie banners,
+// analytics — before reaching the content. Serving the same URL as
+// Markdown gives them roughly 5–10× more useful content per token and
+// measurably improves answer quality on long documents. Same URL,
+// same auth, just `Accept: text/markdown` (or a `.md` suffix).
+//
+// ## Content negotiation
+//
+// A request is served Markdown when any of these is true:
+//
+// Trigger      | Example
+// -------------|--------
+// URL suffix   | `GET /docs/page.md`
+// Query param  | `GET /docs/page?format=md`
+// Accept hdr   | `Accept: text/markdown` (q-value aware vs `text/html`)
+//
+// The URL suffix is rewritten to `.html` before the inner handler
+// sees the request, so the upstream still resolves the underlying
+// HTML. The upstream is always asked for the complete, uncompressed
+// page (Range, conditional and Accept-Encoding headers are replaced),
+// so partial or compressed bodies never reach the converter or cache.
+//
+// ## Quick start (static site)
+//
+// ```caddy
+//
+//        example.com {
+//            root * /var/www/site
+//            markdown_for_agents {
+//                root /var/www/site
+//            }
+//            file_server
+//        }
+//
+// ```
+//
+// Caddyfile note: always use the block form to set `root`. A
+// bare `markdown_for_agents /var/www/site` would be parsed by
+// Caddy as a path matcher (`/var/www/site`), not as a positional
+// argument to the directive.
+//
+// Author-written `*.md` files win over generated ones; generated
+// artifacts are written to a sidecar cache (`/var/cache/md4agents`
+// by default) and reused on every subsequent request. Edits to
+// source HTML invalidate cache entries automatically — the in-memory
+// cache keys on mtime + size, and a sidecar is only reused when it
+// records the SHA-256 of the current source bytes, so edits that keep
+// the old mtime are caught too. No watcher required.
+//
+// ## Reverse-proxy mode
+//
+// Omit `root` and the module becomes a streaming converter in front
+// of any dynamic upstream:
+//
+// ```caddy
+//
+//        example.com {
+//            markdown_for_agents {
+//                main_selector   article
+//                strip_selectors nav footer .ads
+//            }
+//            reverse_proxy backend:8080
+//        }
+//
+// ```
+//
+// ## Cache safety
+//
+// Only `GET` and `HEAD` are negotiated or cached; other methods
+// pass through untouched. Requests carrying
+// `Authorization` or `Cookie` headers bypass the shared cache by
+// default; upstream responses with `Set-Cookie`,
+// `Cache-Control: private/no-store`, or a non-trivial `Vary` are
+// converted and served once but never cached.
+//
+// ## More
+//
+// Full documentation, performance notes, and security guidance live
+// at https://github.com/mhupfauer/caddy-md4agents.
+//
+// All durations and sizes are zero-value safe: any unset field
+// falls back to a documented default during provisioning.
+type MarkdownForAgents struct {
+        // Root is the static file root to resolve requests against. When set,
+        // the static-first path is enabled: author `.md` files are served
+        // verbatim, generated artifacts are written to CacheDir and reused.
+        // When unset, the module only acts as a streaming converter in front
+        // of dynamic handlers (reverse_proxy, templates, etc.).
+        Root string `json:"root,omitempty"`
+
+        // CacheDir holds the on-disk write-through cache for generated
+        // markdown. Defaults to caddy.AppDataDir()/md4agents/&lt;hash&gt; so it
+        // can never be served by file_server.
+        CacheDir string `json:"cache_dir,omitempty"`
+
+        // URLSuffix appended to a path to explicitly request markdown
+        // (e.g. ".md"). Empty disables URL-suffix negotiation.
+        URLSuffix string `json:"url_suffix,omitempty"`
+
+        // QueryParam to check for markdown opt-in (e.g. "format"). The value
+        // must be "md" or "markdown". Empty disables query-param negotiation.
+        QueryParam string `json:"query_param,omitempty"`
+
+        // StripTags lists HTML tag names removed entirely (with their
+        // subtree) before conversion. Default:
+        // `script style noscript iframe svg`. Useful for stripping
+        // inline analytics, embedded videos, decorative SVGs, etc.
+        StripTags []string `json:"strip_tags,omitempty"`
+
+        // StripSelectors lists simple selectors removed before
+        // conversion. Supported forms: bare tag (`nav`), class
+        // (`.ads`), or id (`#cookie-banner`). Quote id selectors in
+        // the Caddyfile — `#` is a comment marker there.
+        StripSelectors []string `json:"strip_selectors,omitempty"`
+
+        // MainSelector, if set, restricts conversion to the subtree
+        // rooted at the first element matching this simple selector
+        // (e.g. `article`, `main`, `.post-body`). Everything outside
+        // is discarded, which is the cleanest way to strip site
+        // chrome on theme-heavy pages.
+        MainSelector string `json:"main_selector,omitempty"`
+
+        // CacheSize bounds the number of cached markdown responses held in
+        // memory. 0 → 4096.
+        CacheSize int `json:"cache_size,omitempty"`
+
+        // CacheBytes is the total in-memory cache byte budget. 0 → 256 MiB.
+        CacheBytes int64 `json:"cache_bytes,omitempty"`
+
+        // CacheEntryBytes caps the size of a single cached entry, both to
+        // reject pathological pages and to make the byte budget meaningful.
+        // 0 → 1 MiB.
+        CacheEntryBytes int64 `json:"cache_entry_bytes,omitempty"`
+
+        // CacheTTL bounds how long an in-memory cache entry is reused.
+        //   0  → use default (15m)
+        //   &lt;0 → never expire (use with care; the on-disk cache already
+        //         mtime-invalidates, so this only matters for the dynamic
+        //         path)
+        CacheTTL caddy.Duration `json:"cache_ttl,omitempty"`
+
+        // MaxBodyBytes limits the size of an HTML body we'll attempt to
+        // convert (both static disk reads and dynamic captures). 0 → 4 MiB.
+        MaxBodyBytes int64 `json:"max_body_bytes,omitempty"`
+
+        // ConvertTimeout bounds an individual HTML→MD conversion. 0 → 5s.
+        ConvertTimeout caddy.Duration `json:"convert_timeout,omitempty"`
+
+        // MaxConcurrent caps the number of conversions that can run at once.
+        // 0 → max(4, NumCPU). New requests wait on a buffered semaphore;
+        // hitting the ConvertTimeout while waiting returns 503.
+        MaxConcurrent int `json:"max_concurrent,omitempty"`
+
+        // Pregenerate, when true and Root is set, walks the root at startup
+        // and converts every .html file ahead of the first request.
+        Pregenerate bool `json:"pregenerate,omitempty"`
+
+        // AllowAuthenticated, when true, allows caching responses for
+        // requests carrying Authorization or Cookie headers. Default false —
+        // any such request bypasses the shared cache to avoid serving one
+        // user's markdown to another.
+        AllowAuthenticated bool `json:"allow_authenticated,omitempty"`
+
+        // JanitorInterval, when &gt;0 and Root is set, runs a periodic cleanup
+        // of orphaned sidecar files whose source HTML no longer exists.
+        // 0 → off (sidecars are validated against the source on use, so
+        // orphans are a disk-hygiene concern only).
+        JanitorInterval caddy.Duration `json:"janitor_interval,omitempty"`
+
+        // Hide lists files and folders the static path must never serve,
+        // with the same matching rules as file_server's `hide`: an entry
+        // without a path separator is a glob matched against every path
+        // component (`drafts`, `.*`); an entry with a separator is an
+        // absolute path (or glob) that hides itself and everything below
+        // it. A hidden match answers 404 and does not fall through.
+        //
+        // The static path reads files from disk directly and cannot see
+        // file_server's configuration, so mirror its `hide` list here.
+        // Placeholders are not supported.
+        Hide []string `json:"hide,omitempty"`
+
+        // internal state
+        conv          *converter.Converter
+        cache         *markdownCache
+        pre           *pregenerator
+        janitor       *janitor
+        log           *zap.Logger
+        sem           chan struct{}
+        rootResolved  string
+        cacheResolved string
+}
+
+func (MarkdownForAgents) CaddyModule() caddy.ModuleInfo {
+        <span class="cov2" title="2">return caddy.ModuleInfo{
+                ID:  "http.handlers.markdown_for_agents",
+                New: func() caddy.Module </span>{ <span class="cov1" title="1">return new(MarkdownForAgents) }</span>,
+        }
+}
+
+func (m *MarkdownForAgents) Provision(ctx caddy.Context) error {
+        <span class="cov2" title="2">m.log = ctx.Logger()
+</span>
+        <span class="cov2" title="2">if m.URLSuffix == "" </span>{
+                <span class="cov2" title="2">m.URLSuffix = ".md"
+</span>        }
+        <span class="cov2" title="2">if m.QueryParam == "" </span>{
+                <span class="cov2" title="2">m.QueryParam = "format"
+</span>        }
+        <span class="cov2" title="2">if m.MaxBodyBytes == 0 </span>{
+                <span class="cov2" title="2">m.MaxBodyBytes = 4 &lt;&lt; 20
+</span>        }
+        <span class="cov2" title="2">if m.ConvertTimeout == 0 </span>{
+                <span class="cov2" title="2">m.ConvertTimeout = caddy.Duration(5 * time.Second)
+</span>        }
+        <span class="cov2" title="2">if m.MaxConcurrent &lt;= 0 </span>{
+                <span class="cov2" title="2">m.MaxConcurrent = max(4, runtime.NumCPU())
+</span>        }
+        <span class="cov2" title="2">if m.CacheTTL == 0 </span>{
+                // Bound how long stale dynamic content can live in memory. The
+                // static path remains exact (mtime invalidates) so this only
+                // affects reverse_proxy / template handlers — without it, a
+                // page that got removed or restricted upstream could keep
+                // serving from cache indefinitely.
+                <span class="cov2" title="2">m.CacheTTL = caddy.Duration(15 * time.Minute)
+</span>        }
+        <span class="cov2" title="2">if len(m.StripTags) == 0 </span>{
+                <span class="cov2" title="2">m.StripTags = []string{"script", "style", "noscript", "iframe", "svg"}
+</span>        }
+        // Make root and cache_dir absolute (relative to Caddy's working
+        // directory) before anything derives from them. Every containment
+        // check compares absolute candidates against rootResolved /
+        // cacheResolved, and filepath.EvalSymlinks keeps a relative input
+        // relative, so a relative root made every file look outside it and
+        // silently disabled the static path.
+        <span class="cov2" title="2">if m.Root != "" </span>{
+                <span class="cov2" title="2">if abs, err := filepath.Abs(m.Root); err == nil </span>{
+                        <span class="cov2" title="2">m.Root = abs
+</span>                }
+        }
+        <span class="cov2" title="2">if m.Root != "" &amp;&amp; m.CacheDir == "" </span>{
+                <span class="cov1" title="1">m.CacheDir = filepath.Join(caddy.AppDataDir(), "md4agents", safeDirSegment(m.Root))
+</span>        }
+        <span class="cov2" title="2">if m.CacheDir != "" </span>{
+                <span class="cov2" title="2">if abs, err := filepath.Abs(m.CacheDir); err == nil </span>{
+                        <span class="cov2" title="2">m.CacheDir = abs
+</span>                }
+        }
+        // Path-style hide entries are compared against absolute paths, as in
+        // file_server; normalize them once.
+        <span class="cov2" title="2">for i, h := range m.Hide </span>{
+                <span class="cov0" title="0">if strings.Contains(h, string(filepath.Separator)) </span>{
+                        <span class="cov0" title="0">if abs, err := filepath.Abs(h); err == nil </span>{
+                                <span class="cov0" title="0">m.Hide[i] = abs
+</span>                        }
+                }
+        }
+
+        <span class="cov2" title="2">m.conv = m.buildConverter()
+        m.sem = make(chan struct{}, m.MaxConcurrent)
+</span>
+        <span class="cov2" title="2">cache, err := newCache(m.CacheSize, time.Duration(m.CacheTTL), m.CacheBytes, m.CacheEntryBytes)
+        if err != nil </span>{
+                <span class="cov0" title="0">return fmt.Errorf("cache: %w", err)
+</span>        }
+        <span class="cov2" title="2">m.cache = cache
+</span>
+        <span class="cov2" title="2">if m.Root != "" </span>{
+                // Resolve symlinks on Root *once* and use the canonicalized path
+                // for every subsequent under-root check. If Root itself doesn't
+                // exist yet (deploy-time race), proceed with the textual path —
+                // the per-request resolver will fail safely.
+                <span class="cov2" title="2">if resolved, err := filepath.EvalSymlinks(m.Root); err == nil </span>{
+                        <span class="cov2" title="2">m.rootResolved = resolved
+</span>                } else {
+                        <span class="cov0" title="0">abs, _ := filepath.Abs(m.Root)
+                        m.rootResolved = abs
+</span>                }
+        }
+        <span class="cov2" title="2">if m.CacheDir != "" </span>{
+                <span class="cov2" title="2">if err := ensureDir(m.CacheDir); err != nil </span>{
+                        <span class="cov0" title="0">return fmt.Errorf("cache_dir: %w", err)
+</span>                }
+                <span class="cov2" title="2">if resolved, err := filepath.EvalSymlinks(m.CacheDir); err == nil </span>{
+                        <span class="cov2" title="2">m.cacheResolved = resolved
+</span>                } else {
+                        <span class="cov0" title="0">abs, _ := filepath.Abs(m.CacheDir)
+                        m.cacheResolved = abs
+</span>                }
+                // Loudly warn if the operator has pointed cache_dir at a
+                // subdirectory of Root — file_server would happily serve the
+                // generated sidecars as if they were site assets.
+                <span class="cov2" title="2">if m.rootResolved != "" &amp;&amp; pathInside(m.rootResolved, m.cacheResolved) </span>{
+                        <span class="cov0" title="0">m.log.Warn("cache_dir is inside root; file_server may expose generated sidecars",
+                                zap.String("cache_dir", m.cacheResolved),
+                                zap.String("root", m.rootResolved))
+</span>                }
+        }
+
+        <span class="cov2" title="2">if m.Pregenerate &amp;&amp; m.Root != "" </span>{
+                <span class="cov0" title="0">m.pre = newPregenerator(m)
+                if err := m.pre.start(ctx); err != nil </span>{
+                        <span class="cov0" title="0">return fmt.Errorf("pregenerator: %w", err)
+</span>                }
+        }
+        <span class="cov2" title="2">if time.Duration(m.JanitorInterval) &gt; 0 &amp;&amp; m.Root != "" &amp;&amp; m.CacheDir != "" </span>{
+                <span class="cov0" title="0">m.janitor = newJanitor(m, time.Duration(m.JanitorInterval))
+                m.janitor.start(ctx)
+</span>        }
+        <span class="cov2" title="2">return nil</span>
+}
+
+func (m *MarkdownForAgents) Cleanup() error {
+        <span class="cov2" title="2">if m.pre != nil </span>{
+                <span class="cov0" title="0">_ = m.pre.stop()
+</span>        }
+        <span class="cov2" title="2">if m.janitor != nil </span>{
+                <span class="cov0" title="0">_ = m.janitor.stop()
+</span>        }
+        <span class="cov2" title="2">return nil</span>
+}
+
+func (m *MarkdownForAgents) Validate() error { <span class="cov0" title="0">return nil }</span>
+
+var (
+        _ caddy.Provisioner           = (*MarkdownForAgents)(nil)
+        _ caddy.CleanerUpper          = (*MarkdownForAgents)(nil)
+        _ caddy.Validator             = (*MarkdownForAgents)(nil)
+        _ caddyhttp.MiddlewareHandler = (*MarkdownForAgents)(nil)
+        _ caddyfile.Unmarshaler       = (*MarkdownForAgents)(nil)
+)
+
+// ServeHTTP dispatches to the static-first path when Root is configured and
+// the request resolves to an HTML file on disk, falling back to the dynamic
+// capture path otherwise.
+func (m *MarkdownForAgents) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
+        <span class="cov8" title="33">wantMD, rewritePath := m.negotiate(r)
+        if !wantMD </span>{
+                <span class="cov6" title="13">if r.Method == http.MethodGet || r.Method == http.MethodHead </span>{
+                        // This URL may be served as markdown to another client, so
+                        // an HTML response must tell shared caches it varies by Accept.
+                        <span class="cov5" title="8">w = newVaryAcceptWriter(w)
+</span>                }
+                <span class="cov6" title="13">return next.ServeHTTP(w, r)</span>
+        }
+
+        <span class="cov7" title="20">logicalPath := r.URL.Path
+        if rewritePath != "" </span>{
+                <span class="cov7" title="19">logicalPath = rewritePath
+</span>        }
+
+        <span class="cov7" title="20">if m.Root != "" </span>{
+                <span class="cov5" title="10">served, err := m.serveStatic(w, r, logicalPath)
+                if err != nil </span>{
+                        // A conversion that ran out of time (or waited too long for a
+                        // free slot) is an overload, not a server fault: answer 503 so
+                        // clients and load balancers back off and retry. The error
+                        // text stays redacted ("source unavailable").
+                        <span class="cov2" title="2">if errors.Is(err, context.DeadlineExceeded) </span>{
+                                <span class="cov1" title="1">return caddyhttp.Error(http.StatusServiceUnavailable, err)
+</span>                        }
+                        <span class="cov1" title="1">return err</span>
+                }
+                <span class="cov5" title="8">if served </span>{
+                        <span class="cov5" title="8">return nil
+</span>                }
+        }
+
+        <span class="cov5" title="10">return m.serveDynamic(w, r, next, logicalPath, rewritePath)</span>
+}
+
+// serveDynamic is the response-capture path. Cache-safety rules are
+// documented on the helper functions below.
+func (m *MarkdownForAgents) serveDynamic(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler, logicalPath, rewritePath string) error {
+        <span class="cov5" title="10">canRead, canWrite := m.cacheCapability(r)
+        cacheKey := dynamicCacheKey(r.Host, logicalPath, r.URL.RawQuery)
+</span>
+        <span class="cov5" title="10">if canRead </span>{
+                <span class="cov5" title="10">if e, ok := m.cache.get(cacheKey); ok </span>{
+                        <span class="cov2" title="2">return m.writeMarkdown(w, r, e, nil)
+</span>                }
+        }
+
+        // The upstream request is always a clone, so the inner handler sees the
+        // rewritten path and the request headers can be adjusted without touching r.
+        //
+        // HEAD-on-miss: promote to GET against upstream so we receive a real
+        // HTML body to convert. Without this, RFC 9110 §15.4 lets upstream
+        // return an empty body for HEAD; we'd compute an ETag from empty
+        // markdown that the subsequent GET would not match — silently
+        // breaking client-driven revalidation. The wire response is still
+        // HEAD-correct because writeMarkdown suppresses the body.
+        <span class="cov5" title="8">upstreamReq := r.Clone(r.Context())
+        if rewritePath != "" </span>{
+                <span class="cov5" title="8">upstreamReq.URL.Path = rewritePath
+</span>        }
+        <span class="cov5" title="8">if r.Method == http.MethodHead </span>{
+                <span class="cov0" title="0">upstreamReq.Method = http.MethodGet
+</span>        }
+        <span class="cov5" title="8">upstreamReq.RequestURI = ""
+        requestFullRepresentation(upstreamReq.Header)
+</span>
+        <span class="cov5" title="8">rec := newCaptureWriter(w, m.MaxBodyBytes)
+        if err := next.ServeHTTP(rec, upstreamReq); err != nil </span>{
+                <span class="cov0" title="0">return err
+</span>        }
+        <span class="cov5" title="8">if !rec.isConvertibleHTML() </span>{
+                <span class="cov2" title="2">return rec.flush()
+</span>        }
+
+        // Snapshot the upstream headers (allowlist) and the FULL Vary header
+        // set before we throw the captured response away. Using Values
+        // (not Get) is critical: upstream may have called Header().Add
+        // twice for separate Vary tokens and Get returns only the first.
+        <span class="cov4" title="6">passthrough := snapshotSafeHeaders(rec.Header())
+        for _, v := range rec.Header().Values("Vary") </span>{
+                <span class="cov0" title="0">passthrough.Add("Vary", v)
+</span>        }
+
+        <span class="cov4" title="6">convert := func() (*entry, error) </span>{
+                <span class="cov4" title="6">md, cerr := m.convertWithTimeout(r.Context(), rec.body.Bytes())
+                if cerr != nil </span>{
+                        <span class="cov1" title="1">return nil, cerr
+</span>                }
+                <span class="cov4" title="5">e := newEntry([]byte(md))
+                e.Headers = passthrough
+                return e, nil</span>
+        }
+
+        <span class="cov4" title="6">var (
+                e   *entry
+                err error
+        )
+        if canWrite &amp;&amp; responseIsCacheable(rec) </span>{
+                <span class="cov4" title="6">e, err = m.cache.do(cacheKey, convert)
+</span>        } else {
+                <span class="cov0" title="0">e, err = convert()
+</span>        }
+        <span class="cov4" title="6">if err != nil </span>{
+                <span class="cov1" title="1">m.log.Warn("markdown conversion failed; serving original",
+                        zap.String("path", cacheKey), zap.Error(err))
+                return rec.flush()
+</span>        }
+        <span class="cov4" title="5">return m.writeMarkdown(w, r, e, nil)</span>
+}
+
+// fullRepresentationStrip lists request headers that let an upstream answer
+// with something other than the complete HTML document: a 206 byte slice
+// (Range, If-Range) or a 304/412 with no body (the conditionals). The
+// conditionals carry validators for the *markdown* representation anyway;
+// writeMarkdown evaluates If-None-Match against the markdown ETag itself.
+var fullRepresentationStrip = []string{
+        "Range",
+        "If-Range",
+        "If-None-Match",
+        "If-Modified-Since",
+        "If-Match",
+        "If-Unmodified-Since",
+}
+
+// requestFullRepresentation rewrites the upstream request headers so the
+// captured body is the whole, uncompressed page. Both properties matter for
+// cache safety: a partial or gzip-encoded body converted to "markdown" would
+// be stored under the page's cache key and served to every later client.
+// Accept-Encoding is pinned to identity rather than deleted, because a
+// deleted header lets Go's transport (used by reverse_proxy) add its own
+// gzip negotiation. An `encode` directive ahead of this handler still
+// compresses the markdown sent to the client.
+func requestFullRepresentation(h http.Header) {
+        <span class="cov5" title="8">for _, k := range fullRepresentationStrip </span>{
+                <span class="cov9" title="48">h.Del(k)
+</span>        }
+        <span class="cov5" title="8">h.Set("Accept-Encoding", "identity")</span>
+}
+
+// cacheCapability returns (canRead, canWrite). HEAD may *read* a cache
+// entry primed by an earlier GET (the headers are correct, the body is
+// suppressed in writeMarkdown), but HEAD must NOT *write* — upstreams
+// often return an empty body for HEAD per RFC 9110 §15.4 and we'd cache
+// empty markdown under the GET key.
+func (m *MarkdownForAgents) cacheCapability(r *http.Request) (canRead, canWrite bool) {
+        <span class="cov7" title="17">switch r.Method </span>{
+        case http.MethodGet:
+                <span class="cov6" title="14">canRead, canWrite = true, true</span>
+        case http.MethodHead:
+                <span class="cov1" title="1">canRead, canWrite = true, false</span>
+        default:
+                <span class="cov2" title="2">return false, false</span>
+        }
+        <span class="cov6" title="15">if !m.AllowAuthenticated </span>{
+                <span class="cov6" title="14">if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" </span>{
+                        <span class="cov2" title="2">return false, false
+</span>                }
+        }
+        <span class="cov6" title="13">return</span>
+}
+
+// requestIsCacheable is retained for tests; returns canRead.
+func (m *MarkdownForAgents) requestIsCacheable(r *http.Request) bool {
+        <span class="cov5" title="7">cr, _ := m.cacheCapability(r)
+        return cr
+</span>}
+
+// responseIsCacheable inspects the captured upstream response. We never
+// cache anything carrying Set-Cookie, an explicit private/no-store
+// directive, or a Vary other than the trivial "Accept-Encoding". The
+// last guard prevents serving a French page to an English-asking client
+// when upstream varied by Accept-Language without us knowing.
+func responseIsCacheable(rec *captureWriter) bool {
+        <span class="cov6" title="16">h := rec.Header()
+        if h.Get("Set-Cookie") != "" </span>{
+                <span class="cov1" title="1">return false
+</span>        }
+        <span class="cov6" title="15">cc := strings.ToLower(h.Get("Cache-Control"))
+        if hasCacheDirective(cc, "private") || hasCacheDirective(cc, "no-store") ||
+                hasCacheDirective(cc, "no-cache") || hasCacheDirective(cc, "must-revalidate") </span>{
+                <span class="cov3" title="4">return false
+</span>        }
+        // Iterate all Vary values, not just the first — multiple Add() calls
+        // produce multiple entries and Get would silently drop them.
+        <span class="cov6" title="11">for _, v := range h.Values("Vary") </span>{
+                <span class="cov2" title="2">for _, part := range strings.Split(v, ",") </span>{
+                        <span class="cov2" title="2">k := strings.TrimSpace(strings.ToLower(part))
+                        if k == "" || k == "accept-encoding" </span>{
+                                <span class="cov1" title="1">continue</span>
+                        }
+                        <span class="cov1" title="1">return false</span>
+                }
+        }
+        <span class="cov5" title="10">return true</span>
+}
+
+// dynamicCacheKey includes Host to avoid cross-tenant leakage when the
+// same module instance handles multiple vhosts.
+func dynamicCacheKey(host, path, query string) string {
+        <span class="cov6" title="14">if query == "" </span>{
+                <span class="cov6" title="11">return host + "|" + path
+</span>        }
+        <span class="cov3" title="3">return host + "|" + path + "?" + query</span>
+}
+
+// hasCacheDirective does a token-aware lookup in a comma-separated
+// Cache-Control value. Avoids the substring trap where "no-cache-mode"
+// would match "no-cache".
+func hasCacheDirective(cc, want string) bool {
+        <span class="cov9" title="54">for _, tok := range strings.Split(cc, ",") </span>{
+                <span class="cov9" title="62">tok = strings.TrimSpace(tok)
+</span>                // strip "=value" if present (e.g. max-age=60).
+                <span class="cov9" title="62">if i := strings.IndexByte(tok, '='); i &gt;= 0 </span>{
+                        <span class="cov5" title="8">tok = tok[:i]
+</span>                }
+                <span class="cov9" title="62">if tok == want </span>{
+                        <span class="cov3" title="4">return true
+</span>                }
+        }
+        <span class="cov9" title="50">return false</span>
+}
+
+// convertWithTimeout caps both the conversion runtime and the number of
+// concurrent conversions. The semaphore prevents a flood of distinct URLs
+// from spawning unlimited goroutines; the timeout prevents one wedged
+// conversion from blocking everyone else. A timed-out conversion keeps
+// running in the background and holds its semaphore slot until it ends;
+// its result is discarded. A converter panic is recovered and returned as
+// an error.
+func (m *MarkdownForAgents) convertWithTimeout(ctx context.Context, htmlBytes []byte) (string, error) {
+        <span class="cov7" title="27">timeout := time.Duration(m.ConvertTimeout)
+        ctx, cancel := context.WithTimeout(ctx, timeout)
+        defer cancel()
+</span>
+        <span class="cov7" title="27">select </span>{
+        case m.sem &lt;- struct{}{}:<span class="cov7" title="27"></span>
+        case &lt;-ctx.Done():
+                <span class="cov0" title="0">return "", fmt.Errorf("convert: wait for slot: %w", ctx.Err())</span>
+        }
+
+        <span class="cov7" title="27">type result struct {
+                md  string
+                err error
+</span>        }
+        <span class="cov7" title="27">done := make(chan result, 1)
+        go func() </span>{
+                <span class="cov7" title="27">defer func() </span>{ <span class="cov7" title="27">&lt;-m.sem }</span>()
+                // This goroutine is outside net/http's per-request panic recovery,
+                // so an unrecovered panic in the converter (third-party code fed
+                // upstream-controlled HTML) would take down the whole process.
+                // Turn it into an ordinary conversion error instead.
+                <span class="cov7" title="27">defer func() </span>{
+                        <span class="cov7" title="27">if p := recover(); p != nil </span>{
+                                <span class="cov3" title="3">if m.log != nil </span>{
+                                        <span class="cov3" title="3">m.log.Error("markdown converter panicked",
+                                                zap.Any("panic", p), zap.Stack("stack"))
+</span>                                }
+                                <span class="cov3" title="3">done &lt;- result{"", fmt.Errorf("convert: converter panicked")}</span>
+                        }
+                }()
+                <span class="cov7" title="27">md, err := m.convert(htmlBytes)
+                done &lt;- result{md, err}</span>
+        }()
+
+        <span class="cov7" title="27">select </span>{
+        case r := &lt;-done:
+                <span class="cov7" title="26">return r.md, r.err</span>
+        case &lt;-ctx.Done():
+                <span class="cov1" title="1">return "", fmt.Errorf("convert: %w", ctx.Err())</span>
+        }
+}
+
+// safeHeaderAllowlist lists upstream response headers we'll re-emit when
+// we replace an HTML body with markdown. Everything else is dropped so
+// we don't accidentally smuggle Set-Cookie, X-Powered-By, or similar
+// upstream-specific noise into the rewritten response.
+var safeHeaderAllowlist = []string{
+        "Cache-Control",
+        "Expires",
+        "Last-Modified",
+        "Content-Language",
+        "Content-Security-Policy",
+        "Strict-Transport-Security",
+        "X-Frame-Options",
+        "X-Content-Type-Options",
+        "Referrer-Policy",
+        "Permissions-Policy",
+}
+
+func snapshotSafeHeaders(h http.Header) http.Header {
+        <span class="cov5" title="7">out := make(http.Header, len(safeHeaderAllowlist))
+        for _, k := range safeHeaderAllowlist </span>{
+                <span class="cov10" title="70">if v := h.Values(k); len(v) &gt; 0 </span>{
+                        <span class="cov5" title="8">out[k] = append([]string(nil), v...)
+</span>                }
+        }
+        <span class="cov5" title="7">return out</span>
+}
+
+// writeMarkdown emits the markdown body (or a 304) and the cache-relevant
+// headers stored on the entry. Pre-stored headers always win over the
+// `extra` param (which dynamic-path may pass for the initial request),
+// but `extra` lets the static path pass nil since it has no upstream.
+func (m *MarkdownForAgents) writeMarkdown(w http.ResponseWriter, r *http.Request, e *entry, extra http.Header) error {
+        <span class="cov9" title="44">stored := e.Headers
+        if stored == nil </span>{
+                <span class="cov8" title="37">stored = extra
+</span>        }
+
+        <span class="cov9" title="44">if ifNoneMatchHits(r.Header.Get("If-None-Match"), e.ETag) </span>{
+                <span class="cov2" title="2">h := w.Header()
+                h.Set("ETag", e.ETag)
+                setMergedVary(h, stored)
+                for _, k := range []string{"Cache-Control", "Expires", "Content-Language"} </span>{
+                        <span class="cov4" title="6">if v := stored.Get(k); v != "" </span>{
+                                <span class="cov0" title="0">h.Set(k, v)
+</span>                        }
+                }
+                <span class="cov2" title="2">w.WriteHeader(http.StatusNotModified)
+                return nil</span>
+        }
+        <span class="cov8" title="42">h := w.Header()
+        for k, vs := range stored </span>{
+                <span class="cov4" title="6">if strings.EqualFold(k, "Vary") </span>{
+                        <span class="cov0" title="0">continue</span> // handled below
+                }
+                <span class="cov4" title="6">for _, v := range vs </span>{
+                        <span class="cov4" title="6">h.Add(k, v)
+</span>                }
+        }
+        <span class="cov8" title="42">h.Set("Content-Type", "text/markdown; charset=utf-8")
+</span>        // The body is author- or upstream-controlled text; never let a
+        // browser sniff it into something executable.
+        <span class="cov8" title="42">h.Set("X-Content-Type-Options", "nosniff")
+        h.Set("ETag", e.ETag)
+        setMergedVary(h, stored)
+        h.Set("Content-Length", strconv.Itoa(len(e.Markdown)))
+        w.WriteHeader(http.StatusOK)
+        if r.Method == http.MethodHead </span>{
+                <span class="cov2" title="2">return nil
+</span>        }
+        <span class="cov8" title="40">_, err := w.Write(e.Markdown)
+        return err</span>
+}
+
+// setMergedVary writes a Vary header that always includes "Accept" plus
+// any tokens upstream contributed. Without this, a downstream cache
+// might store a French markdown response and replay it to a client
+// asking for English, because upstream's Accept-Language vary signal
+// got dropped on the rewritten response.
+func setMergedVary(h http.Header, stored http.Header) {
+        <span class="cov9" title="46">seen := map[string]struct{}{"accept": {}}
+        out := []string{"Accept"}
+        if stored != nil </span>{
+                <span class="cov5" title="9">for _, v := range stored.Values("Vary") </span>{
+                        <span class="cov2" title="2">for _, tok := range strings.Split(v, ",") </span>{
+                                <span class="cov3" title="4">tok = strings.TrimSpace(tok)
+                                if tok == "" </span>{
+                                        <span class="cov0" title="0">continue</span>
+                                }
+                                <span class="cov3" title="4">key := strings.ToLower(tok)
+                                if _, ok := seen[key]; ok </span>{
+                                        <span class="cov1" title="1">continue</span>
+                                }
+                                <span class="cov3" title="3">seen[key] = struct{}{}
+                                out = append(out, tok)</span>
+                        }
+                }
+        }
+        <span class="cov9" title="46">h.Set("Vary", strings.Join(out, ", "))</span>
+}
+
+// ifNoneMatchHits parses an If-None-Match value (RFC 7232 §3.2).
+func ifNoneMatchHits(header, etag string) bool {
+        <span class="cov9" title="51">header = strings.TrimSpace(header)
+        if header == "" </span>{
+                <span class="cov8" title="43">return false
+</span>        }
+        <span class="cov5" title="8">if header == "*" </span>{
+                <span class="cov1" title="1">return true
+</span>        }
+        <span class="cov5" title="7">for _, raw := range strings.Split(header, ",") </span>{
+                <span class="cov5" title="8">raw = strings.TrimSpace(raw)
+                raw = strings.TrimPrefix(raw, "W/")
+                if raw == etag </span>{
+                        <span class="cov4" title="5">return true
+</span>                }
+        }
+        <span class="cov2" title="2">return false</span>
+}
+
+func newEntry(md []byte) *entry {
+        <span class="cov7" title="26">sum := sha256.Sum256(md)
+        return &amp;entry{
+                Markdown: md,
+                ETag:     `"` + hex.EncodeToString(sum[:16]) + `"`,
+                Created:  time.Now(),
+</span>        }
+}
+
+// safeDirSegment turns an absolute path into a deterministic, opaque
+// directory segment. Hash-only — the previous basename suffix could leak
+// portions of admin-controlled paths into shared data dirs.
+func safeDirSegment(p string) string {
+        <span class="cov4" title="5">abs, err := filepath.Abs(p)
+        if err != nil </span>{
+                <span class="cov0" title="0">abs = p
+</span>        }
+        <span class="cov4" title="5">sum := sha256.Sum256([]byte(abs))
+        return hex.EncodeToString(sum[:16])</span>
+}
+
+func ensureDir(p string) error {
+        <span class="cov8" title="31">return os.MkdirAll(p, 0o755)
+</span>}
+</pre>
+		
+		<pre class="file" id="file6" style="display: none">package md4agents
+
+import (
+        "io"
+        "net/http"
+        "strconv"
+        "strings"
+
+        "github.com/caddyserver/caddy/v2/modules/caddyhttp"
+)
+
+// negotiateMarkdown decides whether the caller wants Markdown for this request.
+// It returns (wantMarkdown, rewrittenPath). The rewrittenPath is non-empty when
+// the request used a URL-based hint (suffix or query) that should be stripped
+// before the inner handler sees it, so the upstream still resolves the HTML
+// resource.
+//
+// Only GET and HEAD are negotiated. Every other method passes through
+// untouched: rewriting `DELETE /files/a.md` to `/files/a.html` would aim a
+// state-changing request at a different resource, and the static path
+// would otherwise answer POST/PUT/DELETE with a 200 instead of letting the
+// next handler reject them.
+func (m *MarkdownForAgents) negotiate(r *http.Request) (bool, string) {
+        <span class="cov10" title="44">if r.Method != http.MethodGet &amp;&amp; r.Method != http.MethodHead </span>{
+                <span class="cov6" title="10">return false, ""
+</span>        }
+
+        // 1. URL suffix (e.g. /docs/page.md → /docs/page.html)
+        <span class="cov9" title="34">if m.URLSuffix != "" &amp;&amp; strings.HasSuffix(r.URL.Path, m.URLSuffix) </span>{
+                <span class="cov8" title="22">base := strings.TrimSuffix(r.URL.Path, m.URLSuffix)
+</span>                // Prefer .html sibling; if absent the upstream will 404 — caller decides.
+                <span class="cov8" title="22">return true, base + ".html"
+</span>        }
+
+        // 2. Query parameter (e.g. ?format=md)
+        <span class="cov6" title="12">if m.QueryParam != "" </span>{
+                <span class="cov6" title="12">if v := r.URL.Query().Get(m.QueryParam); v == "md" || v == "markdown" </span>{
+                        <span class="cov1" title="1">return true, ""
+</span>                }
+        }
+
+        // 3. Accept header content negotiation
+        <span class="cov6" title="11">if accept := r.Header.Get("Accept"); accept != "" </span>{
+                <span class="cov5" title="8">return preferMarkdown(accept), ""
+</span>        }
+        <span class="cov3" title="3">return false, ""</span>
+}
+
+// preferMarkdown returns true if the Accept header expresses a preference
+// for text/markdown over text/html. Wildcards (text/*, */*) don't count
+// as a preference for markdown — the client must explicitly ask for it.
+//
+// Per RFC 7231 §5.3.1, q=0 means "not acceptable" — we honor that and
+// refuse to serve markdown when the client explicitly disclaimed it,
+// even if no other media type is listed.
+func preferMarkdown(accept string) bool {
+        <span class="cov8" title="19">var (
+                mdQ   float64 = -1
+                htmlQ float64 = -1
+        )
+        for _, part := range strings.Split(accept, ",") </span>{
+                <span class="cov8" title="26">mime, q := parseAcceptPart(part)
+                switch mime </span>{
+                case "text/markdown", "text/x-markdown":
+                        <span class="cov6" title="9">if q &gt; mdQ </span>{
+                                <span class="cov6" title="9">mdQ = q
+</span>                        }
+                case "text/html", "application/xhtml+xml":
+                        <span class="cov6" title="11">if q &gt; htmlQ </span>{
+                                <span class="cov6" title="11">htmlQ = q
+</span>                        }
+                }
+        }
+        <span class="cov8" title="19">if mdQ &lt;= 0 </span>{
+                <span class="cov6" title="12">return false
+</span>        }
+        <span class="cov5" title="7">if htmlQ &lt; 0 </span>{
+                <span class="cov4" title="4">return true
+</span>        }
+        <span class="cov3" title="3">return mdQ &gt;= htmlQ</span>
+}
+
+func parseAcceptPart(part string) (mime string, q float64) {
+        <span class="cov8" title="26">q = 1.0
+        segs := strings.Split(strings.TrimSpace(part), ";")
+        mime = strings.TrimSpace(segs[0])
+        for _, p := range segs[1:] </span>{
+                <span class="cov5" title="6">p = strings.TrimSpace(p)
+                if !strings.HasPrefix(p, "q=") </span>{
+                        <span class="cov0" title="0">continue</span>
+                }
+                <span class="cov5" title="6">if f, err := strconv.ParseFloat(p[2:], 64); err == nil </span>{
+                        <span class="cov5" title="6">q = f
+</span>                }
+        }
+        <span class="cov8" title="26">return mime, q</span>
+}
+
+// varyAcceptWriter adds "Accept" to the Vary header of HTML responses that
+// pass through without conversion. The same URL is served as markdown to a
+// client that negotiates for it (`Accept: text/markdown`), so without the
+// token a shared cache (CDN) could hand a stored HTML response to an agent,
+// or keep serving whichever variant it saw first. Non-HTML responses are
+// left alone: they are never converted, and `Vary: Accept` would only
+// fragment caches for images and stylesheets.
+//
+// Embedding caddyhttp.ResponseWriterWrapper keeps http.ResponseController
+// (Flush, Hijack, deadlines) working through Unwrap.
+type varyAcceptWriter struct {
+        *caddyhttp.ResponseWriterWrapper
+        decided bool
+}
+
+func newVaryAcceptWriter(w http.ResponseWriter) *varyAcceptWriter {
+        <span class="cov5" title="8">return &amp;varyAcceptWriter{ResponseWriterWrapper: &amp;caddyhttp.ResponseWriterWrapper{ResponseWriter: w}}
+</span>}
+
+// addVary runs once, just before the final response header is committed.
+func (v *varyAcceptWriter) addVary() {
+        <span class="cov6" title="10">if v.decided </span>{
+                <span class="cov2" title="2">return
+</span>        }
+        <span class="cov5" title="8">v.decided = true
+        h := v.Header()
+        if !isHTMLContentType(h.Get("Content-Type")) </span>{
+                <span class="cov1" title="1">return
+</span>        }
+        <span class="cov5" title="7">for _, val := range h.Values("Vary") </span>{
+                <span class="cov4" title="4">for _, tok := range strings.Split(val, ",") </span>{
+                        <span class="cov4" title="4">tok = strings.TrimSpace(tok)
+                        if tok == "*" || strings.EqualFold(tok, "Accept") </span>{
+                                <span class="cov2" title="2">return
+</span>                        }
+                }
+        }
+        <span class="cov4" title="5">h.Add("Vary", "Accept")</span>
+}
+
+func (v *varyAcceptWriter) WriteHeader(code int) {
+        <span class="cov5" title="6">if code &gt;= 200 </span>{ // 1xx (e.g. 103 Early Hints) is not the final header
+                <span class="cov5" title="6">v.addVary()
+</span>        }
+        <span class="cov5" title="6">v.ResponseWriterWrapper.WriteHeader(code)</span>
+}
+
+func (v *varyAcceptWriter) Write(p []byte) (int, error) {
+        <span class="cov3" title="3">v.addVary()
+        return v.ResponseWriterWrapper.Write(p)
+</span>}
+
+// ReadFrom must be intercepted too: the embedded wrapper's ReadFrom hands
+// the copy straight to the underlying writer, which would commit an
+// implicit 200 without passing through Write.
+func (v *varyAcceptWriter) ReadFrom(r io.Reader) (int64, error) {
+        <span class="cov1" title="1">v.addVary()
+        return v.ResponseWriterWrapper.ReadFrom(r)
+</span>}
+
+func isHTMLContentType(ct string) bool {
+        <span class="cov5" title="8">return strings.Contains(ct, "text/html") || strings.Contains(ct, "application/xhtml")
+</span>}
+</pre>
+		
+		<pre class="file" id="file7" style="display: none">package md4agents
+
+import (
+        "errors"
+        "os"
+        "path/filepath"
+        "strings"
+)
+
+// resolveAndCheck returns the symlink-resolved absolute path of candidate,
+// guaranteed to be inside resolvedRoot. Returns an error if the candidate
+// does not exist or escapes the root once symlinks are followed.
+//
+// Both the root and the candidate are EvalSymlinks'd. This closes the gap
+// where filepath.Rel alone happily accepted a textually-inside-Root path
+// that pointed at /etc/passwd via a symlink.
+func resolveAndCheck(resolvedRoot, candidate string) (string, error) {
+        <span class="cov10" title="151">abs, err := filepath.Abs(candidate)
+        if err != nil </span>{
+                <span class="cov0" title="0">return "", err
+</span>        }
+        <span class="cov10" title="151">real, err := filepath.EvalSymlinks(abs)
+        if err != nil </span>{
+                <span class="cov9" title="103">return "", err
+</span>        }
+        <span class="cov7" title="48">if !pathInside(resolvedRoot, real) </span>{
+                <span class="cov1" title="1">return "", errors.New("path escapes root via symlink")
+</span>        }
+        <span class="cov7" title="47">return real, nil</span>
+}
+
+// resolveParentAndCheck is the same idea but for a path that may not exist
+// yet (e.g. a sidecar file we're about to write). It accepts the candidate
+// when:
+//  1. The candidate is lexically inside resolvedRoot.
+//  2. No existing component between resolvedRoot and the candidate is a
+//     symlink that escapes resolvedRoot once resolved.
+//
+// We don't follow the candidate's own dir tree downward because if a
+// subdir is a non-existent path component we'll create it ourselves via
+// MkdirAll; the new dir can't be an escape symlink.
+func resolveParentAndCheck(resolvedRoot, candidate string) (string, error) {
+        <span class="cov6" title="20">abs, err := filepath.Abs(candidate)
+        if err != nil </span>{
+                <span class="cov0" title="0">return "", err
+</span>        }
+        <span class="cov6" title="20">if !pathInside(resolvedRoot, abs) </span>{
+                <span class="cov0" title="0">return "", errors.New("path escapes root (lexical)")
+</span>        }
+        <span class="cov6" title="20">cur := filepath.Dir(abs)
+        for </span>{
+                <span class="cov6" title="23">if cur == resolvedRoot || len(cur) &lt;= len(resolvedRoot) </span>{
+                        <span class="cov6" title="20">return abs, nil
+</span>                }
+                <span class="cov2" title="3">info, err := os.Lstat(cur)
+                if err == nil &amp;&amp; info.Mode()&amp;os.ModeSymlink != 0 </span>{
+                        <span class="cov0" title="0">real, err := filepath.EvalSymlinks(cur)
+                        if err != nil </span>{
+                                <span class="cov0" title="0">return "", err
+</span>                        }
+                        <span class="cov0" title="0">if !pathInside(resolvedRoot, real) </span>{
+                                <span class="cov0" title="0">return "", errors.New("path escapes root via existing symlink")
+</span>                        }
+                }
+                <span class="cov2" title="3">cur = filepath.Dir(cur)</span>
+        }
+}
+
+// pathInside is the lexical "is B inside A" check, used after both ends
+// have been canonicalized. Avoids the prefix-trap (/var/www-evil vs /var/www).
+func pathInside(root, candidate string) bool {
+        <span class="cov8" title="70">rel, err := filepath.Rel(root, candidate)
+        if err != nil </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov8" title="70">if rel == "." </span>{
+                <span class="cov0" title="0">return true
+</span>        }
+        <span class="cov8" title="70">return !strings.HasPrefix(rel, "..") &amp;&amp; !filepath.IsAbs(rel)</span>
+}
+
+// pathHidden reports whether filename matches the `hide` list, using the
+// same rules as Caddy's file_server (modules/caddyhttp/fileserver,
+// fileHidden) so one list can be shared between the two:
+//
+//   - an entry without a path separator is a glob matched against each
+//     path component, so "drafts" hides "/site/drafts/a.html" but not
+//     "/site/draftsman.html";
+//   - an entry with a separator hides that path and everything below it
+//     ("/site/private" hides "/site/private/a.html", not "/site/privateer");
+//   - any entry is also tried as a glob against the whole absolute path.
+func pathHidden(filename string, hide []string) bool {
+        <span class="cov9" title="98">if len(hide) == 0 </span>{
+                <span class="cov8" title="79">return false
+</span>        }
+        <span class="cov6" title="19">if abs, err := filepath.Abs(filename); err == nil </span>{
+                <span class="cov6" title="19">filename = abs
+</span>        }
+        <span class="cov6" title="19">sep := string(filepath.Separator)
+        var components []string
+        for _, h := range hide </span>{
+                <span class="cov6" title="24">if !strings.Contains(h, sep) </span>{
+                        <span class="cov5" title="16">if components == nil </span>{
+                                <span class="cov5" title="16">components = strings.Split(filename, sep)
+</span>                        }
+                        <span class="cov5" title="16">for _, c := range components </span>{
+                                <span class="cov8" title="86">if hidden, _ := filepath.Match(h, c); hidden </span>{
+                                        <span class="cov4" title="8">return true
+</span>                                }
+                        }
+                } else <span class="cov4" title="8">if after, ok := strings.CutPrefix(filename, h); ok &amp;&amp; strings.HasPrefix(after, sep) </span>{
+                        <span class="cov2" title="2">return true
+</span>                }
+                <span class="cov5" title="14">if hidden, _ := filepath.Match(h, filename); hidden </span>{
+                        <span class="cov1" title="1">return true
+</span>                }
+        }
+        <span class="cov4" title="8">return false</span>
+}
+</pre>
+		
+		<pre class="file" id="file8" style="display: none">package md4agents
+
+import (
+        "context"
+        "os"
+        "path/filepath"
+        "strings"
+        "sync"
+
+        "github.com/caddyserver/caddy/v2"
+        "go.uber.org/zap"
+)
+
+// pregenerator walks Root at startup and primes the sidecar cache. The
+// resolver's lazy path is fast enough for most sites; this exists for
+// deployments that want the very first request to be hot. It exits after
+// the walk — runtime invalidation is handled by stat-checks in the resolver.
+type pregenerator struct {
+        m      *MarkdownForAgents
+        cancel context.CancelFunc
+        done   chan struct{}
+}
+
+func newPregenerator(m *MarkdownForAgents) *pregenerator {
+        <span class="cov10" title="2">return &amp;pregenerator{m: m, done: make(chan struct{})}
+</span>}
+
+func (p *pregenerator) start(ctx caddy.Context) error {
+        // Inherit the Caddy context so a config reload cancels an in-flight walk.
+        <span class="cov0" title="0">runCtx, cancel := context.WithCancel(ctx)
+        p.cancel = cancel
+        go p.run(runCtx)
+        return nil
+</span>}
+
+func (p *pregenerator) stop() error {
+        <span class="cov0" title="0">if p.cancel != nil </span>{
+                <span class="cov0" title="0">p.cancel()
+</span>        }
+        <span class="cov0" title="0">&lt;-p.done
+        return nil</span>
+}
+
+func (p *pregenerator) run(ctx context.Context) {
+        <span class="cov0" title="0">defer close(p.done)
+</span>
+        <span class="cov0" title="0">const workers = 4
+        jobs := make(chan string, workers*2)
+        var wg sync.WaitGroup
+        for i := 0; i &lt; workers; i++ </span>{
+                <span class="cov0" title="0">wg.Add(1)
+                go func() </span>{
+                        <span class="cov0" title="0">defer wg.Done()
+                        for path := range jobs </span>{
+                                <span class="cov0" title="0">p.process(ctx, path)
+</span>                        }
+                }()
+        }
+
+        <span class="cov0" title="0">walkErr := filepath.WalkDir(p.m.Root, func(path string, d os.DirEntry, err error) error </span>{
+                <span class="cov0" title="0">if err != nil || ctx.Err() != nil </span>{
+                        <span class="cov0" title="0">return err
+</span>                }
+                // Skip the cache dir so we don't recurse into our own output.
+                <span class="cov0" title="0">if d.IsDir() </span>{
+                        <span class="cov0" title="0">if p.m.CacheDir != "" &amp;&amp; path == p.m.CacheDir </span>{
+                                <span class="cov0" title="0">return filepath.SkipDir
+</span>                        }
+                        <span class="cov0" title="0">return nil</span>
+                }
+                <span class="cov0" title="0">if !strings.HasSuffix(strings.ToLower(d.Name()), ".html") </span>{
+                        <span class="cov0" title="0">return nil
+</span>                }
+                <span class="cov0" title="0">select </span>{
+                case &lt;-ctx.Done():
+                        <span class="cov0" title="0">return ctx.Err()</span>
+                case jobs &lt;- path:<span class="cov0" title="0"></span>
+                }
+                <span class="cov0" title="0">return nil</span>
+        })
+        <span class="cov0" title="0">close(jobs)
+        wg.Wait()
+</span>
+        <span class="cov0" title="0">if walkErr != nil &amp;&amp; walkErr != context.Canceled </span>{
+                <span class="cov0" title="0">p.m.log.Warn("pregeneration walk error", zap.Error(walkErr))
+</span>        } else {
+                <span class="cov0" title="0">p.m.log.Info("pregeneration complete", zap.String("root", p.m.Root))
+</span>        }
+}
+
+func (p *pregenerator) process(ctx context.Context, htmlPath string) {
+        <span class="cov10" title="2">if ctx.Err() != nil </span>{
+                <span class="cov1" title="1">return
+</span>        }
+        // Walk reports a file's path as-listed; resolve and re-check it under
+        // rootResolved so a malicious symlink in the tree can't get its
+        // target pregenerated and cached.
+        <span class="cov1" title="1">real, err := resolveAndCheck(p.m.rootResolved, htmlPath)
+        if err != nil </span>{
+                <span class="cov0" title="0">p.m.log.Debug("pregeneration: skipping unsafe path",
+                        zap.String("file", htmlPath), zap.Error(err))
+                return
+</span>        }
+        // Hidden files are never served, so don't convert them or write
+        // their content into the sidecar cache either.
+        <span class="cov1" title="1">if p.m.isHidden(htmlPath, real) </span>{
+                <span class="cov1" title="1">return
+</span>        }
+        <span class="cov0" title="0">st, err := os.Stat(real)
+        if err != nil || st.IsDir() </span>{
+                <span class="cov0" title="0">return
+</span>        }
+        // Pass the run context through so a config reload (which cancels
+        // the run ctx via Cleanup) actually unblocks in-flight conversions
+        // instead of waiting up to ConvertTimeout per worker.
+        <span class="cov0" title="0">if _, err := p.m.loadOrGenerate(ctx, real, st); err != nil </span>{
+                <span class="cov0" title="0">p.m.log.Warn("pregeneration failed",
+                        zap.String("file", real), zap.Error(err))
+</span>        }
+}
+</pre>
+		
+		<pre class="file" id="file9" style="display: none">package md4agents
+
+import (
+        "bytes"
+        "context"
+        "crypto/sha256"
+        "encoding/hex"
+        "errors"
+        "fmt"
+        "io"
+        "net/http"
+        "os"
+        "path/filepath"
+        "strings"
+
+        "go.uber.org/zap"
+)
+
+// errPathEscape is returned by the path resolvers when a candidate path
+// resolves outside Root via symlinks. We treat this as a security signal
+// and short-circuit the request to 404 — without it, file_server would
+// happily follow the same symlink and the dynamic capture path would
+// convert and serve the result, defeating the static-path guard.
+var errPathEscape = errors.New("path escapes root")
+
+// errHidden is returned by the path resolvers when the file that would be
+// served matches the `hide` list. Like errPathEscape it is answered with a
+// 404 at the static layer and never falls through: the dynamic path could
+// otherwise fetch the same file from file_server and convert it.
+var errHidden = errors.New("path is hidden")
+
+// errSourceUnavailable wraps a filesystem-level cause without leaking
+// it through the public Error() string. We still want to preserve
+// errors.Is identity so an operator's `handle_errors` block (or any
+// wrapper that classifies via fs.ErrNotExist / fs.ErrPermission) can
+// still differentiate 404 from 500. The Error() method redacts the
+// cause; Unwrap() exposes it for errors.Is/As.
+type sourceError struct{ cause error }
+
+func (e *sourceError) Error() string { <span class="cov4" title="6">return "source unavailable" }</span>
+func (e *sourceError) Unwrap() error { <span class="cov4" title="6">return e.cause }</span>
+
+// errSourceUnavailable returns a redacted error that preserves the
+// fs.ErrNotExist / fs.ErrPermission etc. chain identity of `cause`.
+func errSourceUnavailable(cause error) error {
+        <span class="cov4" title="6">return &amp;sourceError{cause: cause}
+</span>}
+
+// serveStatic implements the static-first lookup. It returns (served=true)
+// when the request was fully handled (success, 304, or refused-as-escape);
+// served=false means the caller should fall back to the dynamic path.
+//
+// Resolution order, given a logical URL path P:
+//  1. ROOT/P stripped of suffix + ".md" (author file) → serve verbatim
+//  2. ROOT/P stripped of suffix + ".html"             → convert / cache / serve
+//  3. ROOT/P stripped of suffix + "/index.html"       → convert / cache / serve
+//  4. miss → served=false
+//
+// Every disk read goes through resolveAndCheck so a malicious symlink under
+// Root can't escape (read), and the sidecar path uses resolveParentAndCheck
+// so write-through can't escape CacheDir either. A file matching the `hide`
+// list is refused with a 404, mirroring file_server.
+//
+// The in-memory cache is keyed by absolute source path + mtime + size, and
+// sidecars are validated against the source's SHA-256, so a source edit
+// implicitly invalidates without an explicit purge.
+func (m *MarkdownForAgents) serveStatic(w http.ResponseWriter, r *http.Request, logicalPath string) (bool, error) {
+        <span class="cov8" title="50">base := logicalPath
+        base = strings.TrimSuffix(base, ".html")
+        if m.URLSuffix != "" </span>{
+                <span class="cov8" title="50">base = strings.TrimSuffix(base, m.URLSuffix)
+</span>        }
+        // Lexically confine the request path before it touches the filesystem:
+        // cleaning a "/"-rooted path drops every ".." segment, so the joins
+        // below can only land under Root. resolveAndCheck still guards against
+        // symlink escapes; this closes the textual traversal case up front.
+        <span class="cov8" title="50">base = filepath.ToSlash(filepath.Clean("/" + strings.TrimSuffix(base, "/")))
+</span>
+        <span class="cov8" title="50">author, err := m.resolveAuthor(base)
+        if err == errPathEscape </span>{
+                <span class="cov0" title="0">return true, m.refuseEscape(w, r, base)
+</span>        }
+        <span class="cov8" title="50">if err == errHidden </span>{
+                <span class="cov1" title="1">return true, m.refuseHidden(w, r)
+</span>        }
+        <span class="cov8" title="49">if author != "" </span>{
+                <span class="cov1" title="1">return true, m.serveFile(w, r, author, "author")
+</span>        }
+
+        <span class="cov8" title="48">htmlPath, err := m.resolveHTML(base)
+        if err == errPathEscape </span>{
+                <span class="cov1" title="1">return true, m.refuseEscape(w, r, base)
+</span>        }
+        <span class="cov8" title="47">if err == errHidden </span>{
+                <span class="cov3" title="4">return true, m.refuseHidden(w, r)
+</span>        }
+        <span class="cov8" title="43">if err != nil </span>{
+                <span class="cov3" title="3">return false, nil
+</span>        }
+
+        <span class="cov8" title="40">return true, m.serveGenerated(w, r, htmlPath)</span>
+}
+
+// refuseEscape writes a 404 (deliberately indistinguishable from a true
+// miss, no need to advertise that we caught an escape attempt) and logs
+// the attempt for the operator.
+func (m *MarkdownForAgents) refuseEscape(w http.ResponseWriter, r *http.Request, base string) error {
+        <span class="cov1" title="1">m.log.Warn("refused symlink escape",
+                zap.String("path", r.URL.Path),
+                zap.String("resolved_base", base))
+        http.NotFound(w, r)
+        return nil
+</span>}
+
+// refuseHidden answers a request for a hidden file with the same 404 a
+// file_server `hide` entry produces.
+func (m *MarkdownForAgents) refuseHidden(w http.ResponseWriter, r *http.Request) error {
+        <span class="cov4" title="5">m.log.Debug("refused hidden file", zap.String("path", r.URL.Path))
+        http.NotFound(w, r)
+        return nil
+</span>}
+
+// isHidden checks both the path as requested under Root and its
+// symlink-resolved target, so neither a hidden name nor a link to a hidden
+// file gets through.
+func (m *MarkdownForAgents) isHidden(paths ...string) bool {
+        <span class="cov8" title="47">for _, p := range paths </span>{
+                <span class="cov9" title="89">if pathHidden(p, m.Hide) </span>{
+                        <span class="cov4" title="6">return true
+</span>                }
+        }
+        <span class="cov8" title="41">return false</span>
+}
+
+// resolveAuthor returns the canonical path of an author-written `.md`
+// file under Root, or "" if none exists. Returns errPathEscape if a
+// candidate exists but resolves outside Root via symlink — the caller
+// must NOT fall through to a downstream handler in that case.
+func (m *MarkdownForAgents) resolveAuthor(base string) (string, error) {
+        <span class="cov8" title="50">for _, candidate := range []string{
+                filepath.Join(m.Root, filepath.FromSlash(base)+".md"),
+                filepath.Join(m.Root, filepath.FromSlash(base), "index.md"),
+</span>        } {
+                <span class="cov9" title="98">real, err := resolveAndCheck(m.rootResolved, candidate)
+                if err != nil </span>{
+                        <span class="cov9" title="96">if isEscapeErr(err) </span>{
+                                <span class="cov0" title="0">return "", errPathEscape
+</span>                        }
+                        <span class="cov9" title="96">continue</span>
+                }
+                <span class="cov2" title="2">if st, err := os.Stat(real); err == nil &amp;&amp; !st.IsDir() </span>{
+                        <span class="cov2" title="2">if m.isHidden(candidate, real) </span>{
+                                <span class="cov1" title="1">return "", errHidden
+</span>                        }
+                        <span class="cov1" title="1">return real, nil</span>
+                }
+        }
+        <span class="cov8" title="48">return "", nil</span>
+}
+
+func (m *MarkdownForAgents) resolveHTML(base string) (string, error) {
+        <span class="cov8" title="48">for _, candidate := range []string{
+                filepath.Join(m.Root, filepath.FromSlash(base)+".html"),
+                filepath.Join(m.Root, filepath.FromSlash(base), "index.html"),
+</span>        } {
+                <span class="cov8" title="52">real, err := resolveAndCheck(m.rootResolved, candidate)
+                if err != nil </span>{
+                        <span class="cov5" title="8">if isEscapeErr(err) </span>{
+                                <span class="cov1" title="1">return "", errPathEscape
+</span>                        }
+                        <span class="cov4" title="7">continue</span>
+                }
+                <span class="cov8" title="44">if st, err := os.Stat(real); err == nil &amp;&amp; !st.IsDir() </span>{
+                        <span class="cov8" title="44">if m.isHidden(candidate, real) </span>{
+                                <span class="cov3" title="4">return "", errHidden
+</span>                        }
+                        <span class="cov8" title="40">return real, nil</span>
+                }
+        }
+        <span class="cov3" title="3">return "", errors.New("no html source")</span>
+}
+
+// isEscapeErr distinguishes "this candidate escapes root" from
+// "candidate doesn't exist". EvalSymlinks returns NotExist for missing
+// paths; anything else from our resolveAndCheck is a security signal.
+func isEscapeErr(err error) bool {
+        <span class="cov10" title="104">if err == nil </span>{
+                <span class="cov0" title="0">return false
+</span>        }
+        <span class="cov10" title="104">if os.IsNotExist(err) </span>{
+                <span class="cov9" title="103">return false
+</span>        }
+        <span class="cov1" title="1">return strings.Contains(err.Error(), "escapes root")</span>
+}
+
+func (m *MarkdownForAgents) serveFile(w http.ResponseWriter, r *http.Request, abs, kind string) error {
+        <span class="cov1" title="1">data, err := readBoundedFile(abs, m.MaxBodyBytes)
+        if err != nil </span>{
+                <span class="cov0" title="0">m.log.Debug("static read failed",
+                        zap.String("file", abs), zap.String("kind", kind), zap.Error(err))
+                return errSourceUnavailable(err)
+</span>        }
+        <span class="cov1" title="1">e := newEntry(data)
+        m.log.Debug("static markdown served",
+                zap.String("file", abs), zap.String("kind", kind))
+        return m.writeMarkdown(w, r, e, nil)</span>
+}
+
+// serveGenerated is the lazy-convert + write-through core. The cache key
+// embeds source mtime + size so the in-memory cache is auto-invalidated on
+// source change. The disk sidecar records the SHA-256 of the source it was
+// generated from and is reused only while that still matches.
+//
+// We stat the source first (cheap, hits the FS cache after the first
+// request) to derive the cache key, *then* open the file only if we'll
+// actually do work. Opening before the cache lookup would leak the fd on
+// every cache hit because `cache.do` skips the callback (and its defer
+// close) on hit.
+func (m *MarkdownForAgents) serveGenerated(w http.ResponseWriter, r *http.Request, htmlPath string) error {
+        <span class="cov8" title="40">st, err := os.Stat(htmlPath)
+        if err != nil </span>{
+                <span class="cov0" title="0">m.log.Debug("static stat failed", zap.String("file", htmlPath), zap.Error(err))
+                return errSourceUnavailable(err)
+</span>        }
+        <span class="cov8" title="40">if st.Size() &gt; m.MaxBodyBytes </span>{
+                <span class="cov3" title="3">m.log.Warn("source exceeds max_body_bytes",
+                        zap.String("file", htmlPath),
+                        zap.Int64("size", st.Size()),
+                        zap.Int64("max", m.MaxBodyBytes))
+                return errSourceUnavailable(nil)
+</span>        }
+        <span class="cov7" title="37">key := fmt.Sprintf("%s|%d|%d", htmlPath, st.ModTime().UnixNano(), st.Size())
+</span>
+        <span class="cov7" title="37">e, err := m.cache.do(key, func() (*entry, error) </span>{
+                <span class="cov6" title="20">f, err := os.Open(htmlPath)
+                if err != nil </span>{
+                        <span class="cov0" title="0">m.log.Debug("static open failed", zap.String("file", htmlPath), zap.Error(err))
+                        return nil, errSourceUnavailable(err)
+</span>                }
+                <span class="cov6" title="20">st2, err := f.Stat()
+                if err != nil </span>{
+                        <span class="cov0" title="0">f.Close()
+                        return nil, errSourceUnavailable(err)
+</span>                }
+                <span class="cov6" title="20">if st2.ModTime() != st.ModTime() || st2.Size() != st.Size() </span>{
+                        <span class="cov0" title="0">f.Close()
+                        m.log.Info("source changed during open; refusing to cache stale",
+                                zap.String("file", htmlPath))
+                        return nil, errSourceUnavailable(nil)
+</span>                }
+                <span class="cov6" title="20">return m.loadOrGenerateFromFile(r.Context(), htmlPath, f)</span>
+        })
+        <span class="cov7" title="37">if err != nil </span>{
+                <span class="cov1" title="1">return err
+</span>        }
+        <span class="cov7" title="36">return m.writeMarkdown(w, r, e, nil)</span>
+}
+
+// loadOrGenerateFromFile reuses the open file handle to avoid the
+// stat/open TOCTOU. The handle is consumed regardless (read or closed).
+//
+// The source is always read (bounded) so its SHA-256 can be compared with
+// the one recorded in the sidecar. Mtime comparisons are not enough:
+// reproducible builds, `touch -r`, `rsync -a` of fixed-mtime output and
+// restores all change content without producing a newer mtime, and the old
+// markdown would then be served indefinitely.
+func (m *MarkdownForAgents) loadOrGenerateFromFile(ctx context.Context, htmlPath string, f *os.File) (*entry, error) {
+        <span class="cov6" title="20">defer f.Close()
+</span>
+        <span class="cov6" title="20">htmlBytes, err := io.ReadAll(io.LimitReader(f, m.MaxBodyBytes+1))
+        if err != nil </span>{
+                <span class="cov0" title="0">m.log.Debug("static read failed", zap.String("file", htmlPath), zap.Error(err))
+                return nil, errSourceUnavailable(err)
+</span>        }
+        <span class="cov6" title="20">if int64(len(htmlBytes)) &gt; m.MaxBodyBytes </span>{
+                <span class="cov0" title="0">m.log.Warn("source exceeded max_body_bytes during read",
+                        zap.String("file", htmlPath))
+                return nil, errSourceUnavailable(nil)
+</span>        }
+        <span class="cov6" title="20">sum := sha256.Sum256(htmlBytes)
+        srcHash := hex.EncodeToString(sum[:])
+</span>
+        <span class="cov6" title="20">sidecar := m.sidecarPath(htmlPath)
+        if sidecar != "" </span>{
+                <span class="cov6" title="20">limit := m.MaxBodyBytes*2 + int64(len(sidecarHeader(srcHash)))
+                if data, err := readBoundedFile(sidecar, limit); err == nil </span>{
+                        <span class="cov4" title="6">if md, ok := decodeSidecar(data, srcHash); ok </span>{
+                                <span class="cov1" title="1">return newEntry(md), nil
+</span>                        }
+                }
+        }
+
+        <span class="cov6" title="19">md, err := m.convertWithTimeout(ctx, htmlBytes)
+        if err != nil </span>{
+                <span class="cov1" title="1">m.log.Warn("conversion failed", zap.String("file", htmlPath), zap.Error(err))
+                return nil, errSourceUnavailable(err)
+</span>        }
+        <span class="cov6" title="18">mdBytes := []byte(md)
+</span>
+        <span class="cov6" title="18">if sidecar != "" </span>{
+                <span class="cov6" title="18">if err := writeAtomic(sidecar, encodeSidecar(srcHash, mdBytes)); err != nil </span>{
+                        <span class="cov0" title="0">m.log.Warn("sidecar write failed",
+                                zap.String("sidecar", sidecar), zap.Error(err))
+</span>                }
+        }
+        <span class="cov6" title="18">return newEntry(mdBytes), nil</span>
+}
+
+// sidecarMagic starts the first line of every sidecar file. The rest of
+// that line is the hex SHA-256 of the source HTML the markdown below it was
+// generated from.
+const sidecarMagic = "md4agents-sidecar-v1 sha256="
+
+func sidecarHeader(srcHash string) string {
+        <span class="cov8" title="45">return sidecarMagic + srcHash + "\n"
+</span>}
+
+func encodeSidecar(srcHash string, md []byte) []byte {
+        <span class="cov6" title="18">h := sidecarHeader(srcHash)
+        out := make([]byte, 0, len(h)+len(md))
+        out = append(out, h...)
+        return append(out, md...)
+</span>}
+
+// decodeSidecar returns the markdown stored in data if its header records
+// srcHash. Sidecars without a header (written by older versions) or
+// generated from different source bytes never match, so they are
+// regenerated and overwritten on next use.
+func decodeSidecar(data []byte, srcHash string) ([]byte, bool) {
+        <span class="cov4" title="6">h := sidecarHeader(srcHash)
+        if !bytes.HasPrefix(data, []byte(h)) </span>{
+                <span class="cov4" title="5">return nil, false
+</span>        }
+        <span class="cov1" title="1">return data[len(h):], true</span>
+}
+
+// loadOrGenerate is the legacy stat-path entry used by the pregenerator,
+// which doesn't already hold an open handle.
+func (m *MarkdownForAgents) loadOrGenerate(ctx context.Context, htmlPath string, st os.FileInfo) (*entry, error) {
+        <span class="cov0" title="0">f, err := os.Open(htmlPath)
+        if err != nil </span>{
+                <span class="cov0" title="0">return nil, err
+</span>        }
+        // Re-stat from fd in case anything raced.
+        <span class="cov0" title="0">st2, err := f.Stat()
+        if err != nil </span>{
+                <span class="cov0" title="0">f.Close()
+                return nil, err
+</span>        }
+        <span class="cov0" title="0">if st2.Size() &gt; m.MaxBodyBytes </span>{
+                <span class="cov0" title="0">f.Close()
+                return nil, fmt.Errorf("source %s exceeds max_body_bytes (%d &gt; %d)",
+                        htmlPath, st2.Size(), m.MaxBodyBytes)
+</span>        }
+        <span class="cov0" title="0">return m.loadOrGenerateFromFile(ctx, htmlPath, f)</span>
+}
+
+// sidecarPath maps a source HTML path to its on-disk markdown cache file.
+// Returns "" if no cache dir is configured, or if the would-be sidecar
+// path escapes CacheDir via symlinks.
+//
+//        ROOT/docs/about.html  →  CACHE/docs/about.html.md
+//
+// We append ".md" to the full filename (rather than swapping the extension)
+// so the generated file can never collide with an author-written `.md`.
+func (m *MarkdownForAgents) sidecarPath(htmlPath string) string {
+        <span class="cov6" title="20">if m.CacheDir == "" </span>{
+                <span class="cov0" title="0">return ""
+</span>        }
+        <span class="cov6" title="20">rel, err := filepath.Rel(m.rootResolved, htmlPath)
+        if err != nil || strings.HasPrefix(rel, "..") </span>{
+                <span class="cov0" title="0">return ""
+</span>        }
+        <span class="cov6" title="20">candidate := filepath.Join(m.cacheResolved, rel+".md")
+        final, err := resolveParentAndCheck(m.cacheResolved, candidate)
+        if err != nil </span>{
+                <span class="cov0" title="0">return ""
+</span>        }
+        <span class="cov6" title="20">return final</span>
+}
+
+// readBoundedFile reads at most cap+1 bytes via LimitReader so a runaway
+// file can't OOM the process. Returns an error if the file exceeds cap.
+func readBoundedFile(path string, cap int64) ([]byte, error) {
+        <span class="cov6" title="21">f, err := os.Open(path)
+        if err != nil </span>{
+                <span class="cov6" title="14">return nil, err
+</span>        }
+        <span class="cov4" title="7">defer f.Close()
+        if cap &lt;= 0 </span>{
+                <span class="cov0" title="0">cap = 4 &lt;&lt; 20
+</span>        }
+        <span class="cov4" title="7">data, err := io.ReadAll(io.LimitReader(f, cap+1))
+        if err != nil </span>{
+                <span class="cov0" title="0">return nil, err
+</span>        }
+        <span class="cov4" title="7">if int64(len(data)) &gt; cap </span>{
+                <span class="cov0" title="0">return nil, fmt.Errorf("file %s exceeds limit %d", path, cap)
+</span>        }
+        <span class="cov4" title="7">return data, nil</span>
+}
+
+func writeAtomic(dst string, data []byte) error {
+        <span class="cov6" title="18">if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil </span>{
+                <span class="cov0" title="0">return err
+</span>        }
+        <span class="cov6" title="18">tmp, err := os.CreateTemp(filepath.Dir(dst), ".md4agents-*")
+        if err != nil </span>{
+                <span class="cov0" title="0">return err
+</span>        }
+        <span class="cov6" title="18">tmpName := tmp.Name()
+        if _, err := tmp.Write(data); err != nil </span>{
+                <span class="cov0" title="0">tmp.Close()
+                os.Remove(tmpName)
+                return err
+</span>        }
+        <span class="cov6" title="18">if err := tmp.Close(); err != nil </span>{
+                <span class="cov0" title="0">os.Remove(tmpName)
+                return err
+</span>        }
+        <span class="cov6" title="18">return os.Rename(tmpName, dst)</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
